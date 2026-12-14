@@ -1,0 +1,278 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Category;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Printer;
+use App\Models\Setting;
+use App\Services\OrderEditService;
+use App\Services\OrderService;
+use App\Services\PrintService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+class PosController extends Controller
+{
+    public function __construct(
+        private readonly OrderService $orders,
+        private readonly OrderEditService $edits,
+        private readonly PrintService $print,
+    ) {}
+
+    public function index(Request $request): View|RedirectResponse
+    {
+        if (! $request->user()->activeShift()) {
+            return redirect()->route('shift.index')
+                ->with('shift_locked', true)
+                ->withErrors(['shift' => 'Buka shift dulu sebelum membuka halaman kasir.']);
+        }
+
+        $categories = Category::query()
+            ->where('is_active', true)
+            ->with(['menuItems' => fn ($q) => $q->orderBy('sort_order')->orderBy('name'), 'menuItems.variants'])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $menu = $categories->map(fn ($category) => [
+            'id' => $category->id,
+            'name' => $category->name,
+            'is_food' => str_contains(strtolower($category->name), 'makanan'),
+            'items' => $category->menuItems->map(fn ($item) => [
+                'id' => $item->id,
+                'name' => $item->name,
+                'price' => $item->price,
+                'price_tanpa_nasi' => $item->price_tanpa_nasi,
+                'available' => ! $item->isSoldOut(),
+                'sold_out_reason' => ! $item->is_available ? 'Habis' : ($item->track_stock && $item->stock_qty <= 0 ? 'Stok habis' : null),
+                'stock' => $item->track_stock ? $item->stock_qty : null,
+                'variants' => $item->variants->map(fn ($v) => [
+                    'id' => $v->id,
+                    'name' => $v->name,
+                    'price' => $v->price,
+                    'available' => $v->is_available,
+                ])->values(),
+            ])->values(),
+        ])->values();
+
+        $shift = $request->user()->activeShift();
+
+        $outlet = [
+            'name' => Setting::get('outlet_name', 'NARA RESTO'),
+            'address' => Setting::get('outlet_address', ''),
+            'footer' => Setting::get('receipt_footer', 'Terima kasih'),
+            'width' => max(32, (int) (Printer::cashier()?->chars_per_line ?: 48)),
+            'kitchen_width' => max(32, (int) ((Printer::kitchen() ?? Printer::cashier())?->chars_per_line ?: 48)),
+            'cashier' => $request->user()->name,
+        ];
+
+        $activeOrder = null;
+
+        if ($request->filled('order')) {
+            $order = Order::with(['items', 'shift'])->findOrFail($request->integer('order'));
+            $this->authorizeOrder($request, $order);
+
+            if (! $order->isOpen()) {
+                return redirect()->route('orders.index')->withErrors(['order' => 'Order ini sudah tidak aktif.']);
+            }
+
+            if (! $order->shift || $order->shift->closed_at !== null) {
+                return redirect()->route('orders.index')->withErrors(['order' => 'Transaksi hanya bisa diedit saat shift masih berjalan.']);
+            }
+
+            $activeOrder = $this->orderData($order);
+        }
+
+        $qrisImage = Setting::qrisImageUrl();
+
+        return view('pos.index', compact('categories', 'menu', 'shift', 'outlet', 'activeOrder', 'qrisImage'));
+    }
+
+    public function nextNumber(): JsonResponse
+    {
+        return response()->json([
+            'order_no' => $this->orders->nextOrderNo(false),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'idempotency_key' => ['required', 'string', 'max:100'],
+            'order_id' => ['nullable', 'integer', 'exists:orders,id'],
+            'type' => ['required_without:order_id', 'in:dine-in,takeaway'],
+            'table_label' => [
+                'nullable',
+                Rule::requiredIf(fn () => $request->input('type') === 'dine-in' && ! $request->filled('order_id')),
+                'string',
+                'max:30',
+            ],
+            'queue_no' => [
+                'nullable',
+                Rule::requiredIf(fn () => $request->input('type') === 'takeaway' && ! $request->filled('order_id')),
+                'string',
+                'max:20',
+            ],
+            'customer_name' => ['required_without:order_id', 'nullable', 'string', 'max:60'],
+            'items' => ['required_without:order_id', 'array', 'min:1'],
+            'items.*.menu_item_id' => ['required', 'integer', 'exists:menu_items,id'],
+            'items.*.variant_id' => ['nullable', 'integer', 'exists:menu_item_variants,id'],
+            'items.*.qty' => ['required', 'integer', 'min:1', 'max:99'],
+            'items.*.note' => ['nullable', 'string', 'max:120'],
+            'items.*.portion' => ['nullable', 'in:tanpa_nasi'],
+            'pay' => ['sometimes', 'boolean'],
+            'method' => ['nullable', 'in:cash,qris,card,transfer'],
+            'cash_received' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $isAddition = ! empty($data['order_id']);
+        $sinceJobId = null;
+
+        if ($isAddition) {
+            $order = Order::findOrFail($data['order_id']);
+            $this->authorizeOrder($request, $order);
+
+            if (! $order->isOpen()) {
+                throw ValidationException::withMessages(['order' => 'Order ini tidak berstatus terbuka.']);
+            }
+
+            $sinceJobId = $this->print->latestJobId($order);
+
+            $order = $this->orders->addItems($order, $request->user(), $data['items'] ?? []);
+        } else {
+            $order = $this->orders->create($request->user(), $data);
+        }
+
+        $change = 0;
+        if ($request->boolean('pay') && $order->isOpen()) {
+            $payment = $this->orders->pay(
+                $order,
+                $request->user(),
+                $data['method'] ?? 'cash',
+                isset($data['cash_received']) ? (int) $data['cash_received'] : null,
+            );
+            $change = $payment->change_amount;
+            $order->refresh();
+        }
+
+        $message = match (true) {
+            $order->status === 'paid' => "Pesanan {$order->order_no} lunas. Struk dan tiket dikirim ke printer.",
+            $isAddition => "Pesanan {$order->order_no} diperbarui. Tiket tambahan dikirim ke printer dapur.",
+            default => "Pesanan {$order->order_no} disimpan sebagai open bill. Tiket dikirim ke printer dapur.",
+        };
+
+        return response()->json([
+            'order_no' => $order->order_no,
+            'status' => $order->status,
+            'total' => $order->total,
+            'change' => $change,
+            'order' => $this->orderData($order),
+            'printbridge' => $this->printBridgePayload($order, null, $sinceJobId),
+            'message' => $message,
+        ]);
+    }
+
+    private function authorizeOrder(Request $request, Order $order): void
+    {
+        $user = $request->user();
+        if ($user->isKasir() && (int) $order->cashier_id !== (int) $user->id) {
+            abort(403, 'Anda hanya bisa mengakses order milik sendiri.');
+        }
+    }
+
+    public function update(Request $request, Order $order): JsonResponse
+    {
+        $this->authorizeOrder($request, $order);
+
+        if (! $order->isOpen()) {
+            throw ValidationException::withMessages(['order' => 'Order ini tidak berstatus terbuka.']);
+        }
+
+        $data = $request->validate([
+            'items' => ['required', 'array'],
+            'items.*.id' => ['nullable', 'integer'],
+            'items.*.menu_item_id' => ['nullable', 'integer', 'exists:menu_items,id'],
+            'items.*.variant_id' => ['nullable', 'integer', 'exists:menu_item_variants,id'],
+            'items.*.qty' => ['required', 'integer', 'min:0', 'max:99'],
+            'items.*.note' => ['nullable', 'string', 'max:120'],
+            'items.*.portion' => ['nullable', 'in:tanpa_nasi'],
+            'pay' => ['sometimes', 'boolean'],
+            'method' => ['nullable', 'in:cash,qris,card,transfer'],
+            'cash_received' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $sinceJobId = $this->print->latestJobId($order);
+
+        $order = $this->edits->syncOpenOrder($order, $request->user(), $data['items']);
+
+        $change = 0;
+        if ($request->boolean('pay') && $order->isOpen()) {
+            $payment = $this->orders->pay(
+                $order,
+                $request->user(),
+                $data['method'] ?? 'cash',
+                isset($data['cash_received']) ? (int) $data['cash_received'] : null,
+            );
+            $change = $payment->change_amount;
+            $order->refresh();
+        }
+
+        $message = match (true) {
+            $order->status === 'paid' => "Pesanan {$order->order_no} lunas. Struk dan tiket dikirim ke printer.",
+            default => "Pesanan {$order->order_no} diperbarui. Tiket tambahan dikirim ke printer dapur.",
+        };
+
+        return response()->json([
+            'order_no' => $order->order_no,
+            'status' => $order->status,
+            'total' => $order->total,
+            'change' => $change,
+            'order' => $this->orderData($order),
+            'printbridge' => $this->printBridgePayload($order, null, $sinceJobId),
+            'message' => $message,
+        ]);
+    }
+
+    /**
+     * @return array{id:int, order_no:string, status:string, type:string, label:?string, table_label:?string, queue_no:?string, customer_name:?string, total:int, lines:array<int, array<string, mixed>>}
+     */
+    private function orderData(Order $order): array
+    {
+        $order->loadMissing('items');
+
+        return [
+            'id' => $order->id,
+            'order_no' => $order->order_no,
+            'status' => $order->status,
+            'type' => $order->type,
+            'label' => $order->table_label ?: $order->queue_no,
+            'table_label' => $order->table_label,
+            'queue_no' => $order->queue_no,
+            'customer_name' => $order->customer_name,
+            'total' => (int) $order->total,
+            'lines' => $order->items->where('status', 'active')->values()->map(fn (OrderItem $item) => [
+                'id' => $item->id,
+                'key' => 'existing-'.$item->id,
+                'menu_item_id' => $item->menu_item_id,
+                'variant_id' => $item->variant_id,
+                'name' => $item->name_snapshot,
+                'price' => (int) $item->unit_price,
+                'qty' => (int) $item->qty,
+                'note' => $item->note,
+                'portion' => $item->portion,
+                'existing' => true,
+            ])->all(),
+        ];
+    }
+
+    private function printBridgePayload(Order $order, ?array $onlyTypes = null, ?int $sinceJobId = null): ?array
+    {
+        return $this->print->bridgePayload($order, $onlyTypes, $sinceJobId);
+    }
+}

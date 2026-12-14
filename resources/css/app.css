@@ -1,0 +1,179 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+@theme {
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-display: 'Playfair Display', Georgia, serif;
+
+    --color-paper: #ffffff;
+    --color-ivory: #faf7f2;
+    --color-sand: #f1e9df;
+    --color-line: #e3d8ca;
+    --color-espresso: #3b2a20;
+    --color-ink-soft: #7a6a5e;
+    --color-walnut: #5a3e2b;
+    --color-walnut-dark: #47301f;
+    --color-caramel: #b07b4f;
+    --color-gold-soft: #e4cba6;
+    --color-danger: #a63a2e;
+    --color-danger-bg: #f8e9e6;
+    --color-success: #3f6b45;
+    --color-success-bg: #e9f1ea;
+    --color-warning: #9a6b12;
+    --color-warning-bg: #f7edd6;
+}
+
+@utility tnum {
+    font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+    html {
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        @apply overflow-x-hidden bg-paper text-espresso antialiased;
+        font-family: var(--font-sans);
+    }
+
+    ::selection {
+        background: #e4cba6;
+    }
+
+    input[type='checkbox'],
+    input[type='radio'] {
+        accent-color: var(--color-walnut);
+    }
+
+    input[type='checkbox']:focus-visible,
+    input[type='radio']:focus-visible {
+        outline: 2px solid var(--color-caramel);
+        outline-offset: 2px;
+    }
+}
+
+@layer components {
+    .btn {
+        @apply inline-flex h-12 items-center justify-center gap-2 rounded-lg border-[1.5px] border-walnut px-4 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel focus-visible:ring-offset-2 active:translate-y-px disabled:cursor-not-allowed disabled:border-line disabled:opacity-50;
+    }
+
+    .btn-primary {
+        @apply border-walnut-dark bg-walnut text-white active:bg-walnut-dark;
+    }
+
+    .btn-secondary {
+        @apply border-walnut bg-white text-walnut active:bg-sand;
+    }
+
+    .btn-ghost {
+        @apply border-walnut/60 bg-white text-espresso active:bg-sand;
+    }
+
+    .btn-danger {
+        @apply border-danger bg-white text-danger active:bg-danger-bg;
+    }
+
+    .btn-sm {
+        @apply h-9 rounded-md px-3 text-[13px];
+    }
+
+    .card {
+        @apply min-w-0 rounded-lg border border-line bg-paper;
+    }
+
+    .card-ivory {
+        @apply min-w-0 rounded-lg border border-line bg-ivory;
+    }
+
+    .input {
+        @apply h-12 w-full rounded-lg border-[1.5px] border-walnut/60 bg-white px-3 text-[15px] text-espresso placeholder:text-ink-soft/70 transition focus:border-walnut focus:outline-none focus:ring-2 focus:ring-caramel/40 focus-visible:border-walnut focus-visible:ring-2 focus-visible:ring-caramel/40 disabled:cursor-not-allowed disabled:border-line disabled:bg-sand disabled:text-ink-soft;
+    }
+
+    .input-sm {
+        @apply h-10 rounded-md text-sm;
+    }
+
+    .label {
+        @apply mb-1 block text-[13px] font-medium text-ink-soft;
+    }
+
+    .badge {
+        @apply inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap;
+    }
+
+    .badge-warning {
+        @apply bg-warning-bg text-warning;
+    }
+
+    .badge-success {
+        @apply bg-success-bg text-success;
+    }
+
+    .badge-danger {
+        @apply bg-danger-bg text-danger;
+    }
+
+    .badge-neutral {
+        @apply bg-sand text-espresso;
+    }
+
+    .table {
+        @apply w-full text-left text-sm;
+    }
+
+    .table thead th {
+        @apply whitespace-nowrap bg-ivory px-4 py-3 font-semibold text-espresso;
+    }
+
+    .table tbody td {
+        @apply border-t border-line px-4 py-3 align-middle;
+    }
+
+    .table .num {
+        @apply whitespace-nowrap text-right tnum;
+    }
+
+    .nav-link {
+        @apply flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-sand/80 transition hover:bg-white/10 hover:text-white;
+    }
+
+    .nav-link-active {
+        @apply bg-white/10 text-white;
+    }
+
+    .stat-value {
+        @apply text-3xl font-bold tracking-tight tnum text-espresso;
+    }
+
+    .divider {
+        @apply h-px w-full bg-line;
+    }
+}
+
+@layer components {
+    @media (max-width: 1023px) {
+        .cart-sheet {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 30;
+            max-height: 85vh;
+            border-top: 2px solid var(--color-walnut);
+            border-radius: 16px 16px 0 0;
+            box-shadow: 0 -8px 24px rgba(59, 42, 32, 0.25);
+            transform: translateY(calc(100% - 60px));
+            transition: transform 0.3s ease;
+            overflow: hidden;
+        }
+
+        .cart-sheet.is-open {
+            transform: translateY(0);
+        }
+    }
+}

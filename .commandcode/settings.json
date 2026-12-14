@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(php -l app/Http/Controllers/MenuController.php)",
+      "Shell(php -l app/Http/Controllers/OrderController.php)",
+      "Shell(php -l app/Support/ExcelExport.php)",
+      "Shell(php -l app/Models/Payment.php)",
+      "Shell(npm:*)",
+      "Shell(php artisan test)",
+      "Shell(php -r require 'vendor/autoload.php'; echo 'PhpSpreadsheet: '.PhpOffice\\PhpSpreadsheet\\Spreadsheet::class.'\\n'; 2 >& 1)",
+      "Shell(php -r echo 'PHP '.PHP_VERSION.'\\n'; echo 'Zip: '.(class_exists('ZipArchive')?'yes':'no').'\\n'; echo 'mbstring: '.(function_exists('mb_strlen')?'yes':'no').'\\n'; echo 'gd: '.(extension_loaded('gd')?'yes':'no').'\\n'; echo 'xml: '.(extension_loaded('xml')?'yes':'no').'\\n'; echo 'temp: '.sys_get_temp_dir().'\\n';)",
+      "Shell(php -r \"$l=json_decode(file_get_contents('composer.lock'),true); foreach($l['packages'] as $p){ if(strpos($p['name'],'phpspreadsheet')!==false) echo $p['name'].' '.$p['version'].PHP_EOL; }\")",
+      "Shell(php -r \"$l=json_decode(file_get_contents('composer.lock'),true); foreach($l['packages'] as $p){ if(strpos($p['name'],'psr/simple-cache')!==false) echo $p['name'].' '.$p['version'].PHP_EOL; }\")",
+      "Shell(php -d memory_limit=1024M storage/app/_memtest.php)",
+      "Shell(del:*)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}
