@@ -17,6 +17,7 @@ const cartToggle = document.getElementById('cart-toggle');
 const cartChevron = document.getElementById('cart-chevron');
 const saveBtn = document.getElementById('save-btn');
 const payBtn = document.getElementById('pay-btn');
+const repeatBtn = document.getElementById('repeat-btn');
 const searchInput = document.getElementById('menu-search');
 const typeSelect = document.getElementById('order-type');
 const labelInput = document.getElementById('order-label');
@@ -24,7 +25,7 @@ const labelText = document.getElementById('order-label-text');
 const customerInput = document.getElementById('customer-name');
 const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
 const outletData = document.getElementById('pos-outlet-data');
-const outlet = outletData ? JSON.parse(outletData.textContent) : { name: 'NARA RESTO', address: '' };
+const outlet = outletData ? JSON.parse(outletData.textContent) : { name: 'Komiu Project', address: '' };
 const activeOrderData = document.getElementById('pos-active-order-data');
 const activeOrderBanner = document.getElementById('active-order-banner');
 const activeOrderNoEl = document.getElementById('active-order-no');
@@ -55,18 +56,12 @@ function hydrateCartFromOrder() {
     if (!activeOrder?.lines?.length) return;
 
     activeOrder.lines.forEach((line) => {
-        const key = lineKey(line.menu_item_id, line.variant_id);
-        const isTanpa = line.portion === 'tanpa_nasi';
+        const optionIds = (line.option_ids || []).map(Number).sort((a, b) => a - b);
+        const key = lineKey(line.menu_item_id, line.variant_id, optionIds, line.note || '');
         const existing = cart.get(key);
 
         if (existing) {
             existing.qty += Number(line.qty || 1);
-            if (isTanpa) {
-                existing.tanpaNasi += Number(line.qty || 1);
-                existing.existingTanpaId = line.id;
-            } else {
-                existing.existingNormalId = line.id;
-            }
             return;
         }
 
@@ -74,12 +69,13 @@ function hydrateCartFromOrder() {
             key,
             menu_item_id: line.menu_item_id,
             variant_id: line.variant_id,
-            name: line.name.replace(' - TANPA NASI', ''),
+            option_ids: optionIds,
+            name: line.name,
             qty: Number(line.qty || 1),
-            tanpaNasi: isTanpa ? Number(line.qty || 1) : 0,
             note: line.note || '',
-            existingNormalId: isTanpa ? null : line.id,
-            existingTanpaId: isTanpa ? line.id : null,
+            existingId: line.id,
+            price: Number(line.price || 0),
+            addedAt: Date.now(),
         });
     });
 }
@@ -185,8 +181,11 @@ function renderGrid() {
 
             button.addEventListener('click', () => {
                 if (!item.available) return;
-                if (item.variants.length) {
-                    openVariantModal(item);
+
+                const hasChoices = item.variants.length || (item.modifier_groups || []).length;
+
+                if (hasChoices) {
+                    openItemPanel(item);
                 } else {
                     addToCart(item, null);
                 }
@@ -202,8 +201,8 @@ function renderGrid() {
     if (empty) empty.hidden = shown > 0;
 }
 
-function lineKey(menuItemId, variantId) {
-    return menuItemId + ':' + (variantId || '');
+function lineKey(menuItemId, variantId, optionIds, note) {
+    return [menuItemId, variantId || '', (optionIds || []).join(','), (note || '').trim()].join(':');
 }
 
 function variantOf(line) {
@@ -212,66 +211,144 @@ function variantOf(line) {
     return (item.variants || []).find((v) => String(v.id) === String(line.variant_id)) || null;
 }
 
+function groupsForItem(item, variantId) {
+    return (item?.modifier_groups || [])
+        .filter((group) => {
+            const ids = group.variant_ids || [];
+            return ids.length === 0 || (variantId !== null && variantId !== undefined && ids.includes(Number(variantId)));
+        })
+        .map((group) => ({
+            ...group,
+            options: (group.options || []).filter((option) => option.is_active !== false),
+        }))
+        .filter((group) => group.options.length > 0)
+        .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+}
+
+function optionOf(item, optionId) {
+    for (const group of item?.modifier_groups || []) {
+        const option = (group.options || []).find((row) => Number(row.id) === Number(optionId));
+        if (option) return { ...option, group };
+    }
+    return null;
+}
+
+function optionsOfLine(line) {
+    const item = itemsById.get(line.menu_item_id);
+    if (!item) return [];
+
+    return (line.option_ids || [])
+        .map((id) => optionOf(item, id))
+        .filter(Boolean)
+        .sort((a, b) => Number(a.group.sort_order || 0) - Number(b.group.sort_order || 0) || Number(a.sort_order || 0) - Number(b.sort_order || 0));
+}
+
+function defaultOptionIds(item, variantId) {
+    const ids = [];
+
+    groupsForItem(item, variantId).forEach((group) => {
+        const defaults = group.options.filter((option) => option.is_default);
+        const selected = group.selection === 'single' ? defaults.slice(0, 1) : defaults;
+        selected.forEach((option) => ids.push(Number(option.id)));
+    });
+
+    return ids;
+}
+
 function lineBasePrice(line) {
     const item = itemsById.get(line.menu_item_id);
     if (!item) return Number(line.price || 0);
 
     const variant = variantOf(line);
-    if (variant) return Number(variant.price || 0);
+    const base = variant ? Number(variant.price || 0) : Number(item.price || 0);
+    const delta = (line.option_ids || []).reduce((sum, id) => {
+        const option = optionOf(item, id);
+        return sum + Number(option?.price_delta || 0);
+    }, 0);
 
-    return Number(item.price || 0);
+    return base + delta;
 }
-
-function lineTanpaNasiPrice(line) {
-    const item = itemsById.get(line.menu_item_id);
-    if (item && item.price_tanpa_nasi !== null && item.price_tanpa_nasi !== undefined) {
-        return Number(item.price_tanpa_nasi);
-    }
-
-    return Math.max(0, lineBasePrice(line) - 5000);
-}
-
-const lineNormalCount = (line) => Math.max(0, Number(line.qty || 0) - Number(line.tanpaNasi || 0));
 
 function lineTotal(line) {
-    const normal = lineNormalCount(line);
-    const tanpa = Number(line.tanpaNasi || 0);
-    return normal * lineBasePrice(line) + tanpa * lineTanpaNasiPrice(line);
+    return Number(line.qty || 0) * lineBasePrice(line);
 }
 
 function expandLine(line) {
-    const normal = lineNormalCount(line);
-    const tanpa = Number(line.tanpaNasi || 0);
-    const out = [];
-
-    if (normal > 0) out.push({ qty: normal, name: line.name, price: lineBasePrice(line), note: line.note });
-    if (tanpa > 0) out.push({ qty: tanpa, name: line.name + ' - TANPA NASI', price: lineTanpaNasiPrice(line), note: line.note });
-    if (!out.length) out.push({ qty: line.qty, name: line.name, price: lineBasePrice(line), note: line.note });
-
-    return out;
+    return [{
+        qty: Number(line.qty || 0),
+        name: line.name,
+        price: lineBasePrice(line),
+        note: line.note,
+        menu_item_id: line.menu_item_id,
+        modifiers: optionsOfLine(line),
+    }];
 }
 
-function addToCart(item, variant) {
-    const key = lineKey(item.id, variant ? variant.id : null);
+let lastLineKey = null;
+
+function addToCart(item, variant, optionIds = [], qty = 1, note = '') {
+    const ids = [...new Set((optionIds || []).map(Number))].sort((a, b) => a - b);
+    const key = lineKey(item.id, variant ? variant.id : null, ids, note);
     const existing = cart.get(key);
 
     if (existing) {
-        existing.qty += 1;
+        existing.qty += qty;
+        existing.addedAt = Date.now();
     } else {
         cart.set(key, {
             key,
             menu_item_id: item.id,
             variant_id: variant ? variant.id : null,
+            option_ids: ids,
             name: item.name + (variant ? ' - ' + variant.name : ''),
-            qty: 1,
-            tanpaNasi: 0,
-            note: '',
-            existingNormalId: null,
-            existingTanpaId: null,
+            qty,
+            note,
+            existingId: null,
             addedAt: Date.now(),
         });
     }
 
+    lastLineKey = key;
+    renderCart();
+    renderGrid();
+}
+
+function savePanelLine(item, variant, optionIds, qty, note, editingKey) {
+    const ids = [...new Set((optionIds || []).map(Number))].sort((a, b) => a - b);
+    const oldLine = editingKey ? cart.get(editingKey) : null;
+    const key = lineKey(item.id, variant ? variant.id : null, ids, note);
+
+    if (editingKey) {
+        cart.delete(editingKey);
+    }
+
+    if (qty <= 0) {
+        renderCart();
+        renderGrid();
+        return;
+    }
+
+    const existing = cart.get(key);
+
+    if (existing) {
+        existing.qty += qty;
+        existing.existingId = existing.existingId || oldLine?.existingId || null;
+        existing.addedAt = Date.now();
+    } else {
+        cart.set(key, {
+            key,
+            menu_item_id: item.id,
+            variant_id: variant ? variant.id : null,
+            option_ids: ids,
+            name: item.name + (variant ? ' - ' + variant.name : ''),
+            qty,
+            note,
+            existingId: oldLine?.existingId || null,
+            addedAt: Date.now(),
+        });
+    }
+
+    lastLineKey = key;
     renderCart();
     renderGrid();
 }
@@ -283,18 +360,8 @@ function changeQty(key, delta) {
 
     if (line.qty <= 0) {
         cart.delete(key);
-    } else {
-        line.tanpaNasi = Math.min(line.tanpaNasi || 0, line.qty);
-
-        const options = ['Pedas', 'Sedang', 'Tidak Pedas'];
-        const parts = (line.note || '').split(',').map((part) => part.trim()).filter(Boolean);
-        const spices = parts.filter((part) => options.includes(part));
-        const others = parts.filter((part) => !options.includes(part));
-
-        while (spices.length > line.qty) spices.shift();
-
-        line.note = [...others, ...spices].join(', ').slice(0, 120);
     }
+
     renderCart();
     renderGrid();
 }
@@ -303,7 +370,7 @@ function renderCart() {
     if (!cartWrap) return;
     cartWrap.innerHTML = '';
 
-const lines = [...cart.values()].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+    const lines = [...cart.values()].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
     const subtotal = cartTotal();
     const total = combinedTotal();
     const qtyTotal = lines.reduce((sum, line) => sum + line.qty, 0);
@@ -312,7 +379,7 @@ const lines = [...cart.values()].sort((a, b) => (b.addedAt || 0) - (a.addedAt ||
     if (totalMobileEl) totalMobileEl.textContent = rupiah(total);
     if (subtotalEl) subtotalEl.textContent = rupiah(subtotal);
     if (totalEl) totalEl.textContent = rupiah(total);
-if (cartEmpty) cartEmpty.hidden = lines.length > 0;
+    if (cartEmpty) cartEmpty.hidden = lines.length > 0;
     const cartLabel = isEditing ? 'Edit pesanan' : 'Pesanan baru';
     if (cartTitle) cartTitle.textContent = cartLabel;
     if (cartTitleMobile) cartTitleMobile.textContent = cartLabel;
@@ -320,58 +387,24 @@ if (cartEmpty) cartEmpty.hidden = lines.length > 0;
         saveBtn.textContent = isEditing ? 'Simpan Perubahan' : 'Open Bill';
         saveBtn.disabled = lines.length === 0;
     }
-    payBtn.disabled = lines.length === 0;
+    if (payBtn) payBtn.disabled = lines.length === 0;
+    if (repeatBtn) repeatBtn.disabled = lines.length === 0;
 
     lines.forEach((line) => {
-        const categoryName = (itemsById.get(line.menu_item_id)?.category || '').toLowerCase();
-        const isFood = categoryName.includes('makanan');
-        const spiceOptions = ['Pedas', 'Sedang', 'Tidak Pedas'];
-        const noteParts = (line.note || '').split(',').map((part) => part.trim()).filter(Boolean);
-        const spiceCounts = { Pedas: 0, Sedang: 0, 'Tidak Pedas': 0 };
-        noteParts.filter((part) => spiceOptions.includes(part)).forEach((part) => { spiceCounts[part] += 1; });
-        const spiceTotal = spiceOptions.reduce((sum, option) => sum + spiceCounts[option], 0);
-        const noteChips = spiceOptions
-            .map((option) => {
-                const count = spiceCounts[option];
-                return `
-                    <div class="flex items-center justify-between gap-2 rounded-lg border border-line bg-ivory px-3 py-1.5">
-                        <span class="text-[13px] font-medium text-espresso">${option}</span>
-                        <div class="flex items-center gap-1">
-                            <button type="button" data-spice-minus="${option}" ${count === 0 ? 'disabled' : ''} class="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-base font-semibold text-espresso transition hover:bg-sand disabled:cursor-not-allowed disabled:opacity-40" aria-label="Kurangi ${option}">-</button>
-                            <span class="tnum w-7 text-center text-sm font-semibold text-espresso">${count}</span>
-                            <button type="button" data-spice-plus="${option}" ${spiceTotal >= line.qty ? 'disabled' : ''} class="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-base font-semibold text-espresso transition hover:bg-sand disabled:cursor-not-allowed disabled:opacity-40" aria-label="Tambah ${option}">+</button>
-                        </div>
-                    </div>
-                `;
-            })
-            .join('');
-
-        const tanpaCount = Number(line.tanpaNasi || 0);
-        const normalCount = Math.max(0, line.qty - tanpaCount);
-        const portionBlock = isFood ? `
-            <div class="mt-2">
-                <p class="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-soft">Porsi</p>
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-line bg-ivory px-3 py-1.5">
-                    <span class="text-[13px] font-medium text-espresso">Tanpa Nasi</span>
-                    <div class="flex items-center gap-1">
-                        <button type="button" data-portion-minus ${tanpaCount === 0 ? 'disabled' : ''} class="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-base font-semibold text-espresso transition hover:bg-sand disabled:cursor-not-allowed disabled:opacity-40" aria-label="Kurangi tanpa nasi">-</button>
-                        <span class="tnum w-7 text-center text-sm font-semibold text-espresso">${tanpaCount}</span>
-                        <button type="button" data-portion-plus ${tanpaCount >= line.qty ? 'disabled' : ''} class="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-base font-semibold text-espresso transition hover:bg-sand disabled:cursor-not-allowed disabled:opacity-40" aria-label="Tambah tanpa nasi">+</button>
-                    </div>
-                </div>
-                <p class="mt-1 text-[11px] text-ink-soft">${normalCount} pakai nasi · ${tanpaCount} tanpa nasi</p>
-            </div>
-        ` : '';
+        const item = itemsById.get(line.menu_item_id);
+        const defaultIds = item ? defaultOptionIds(item, line.variant_id) : [];
+        const nonDefault = optionsOfLine(line).filter((option) => !defaultIds.includes(Number(option.id)));
 
         const row = document.createElement('div');
         row.className = 'rounded-xl border-2 border-caramel/40 bg-white p-3 shadow-sm';
         row.innerHTML = `
             <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0">
+                <div class="min-w-0 cursor-pointer" data-edit-line>
                     <p class="truncate text-sm font-semibold text-espresso">${escapeHtml(line.name)}</p>
-                    <p class="tnum mt-0.5 text-[13px] text-ink-soft">${rupiah(lineBasePrice(line))}${tanpaCount > 0 ? ' · tanpa nasi ' + rupiah(lineTanpaNasiPrice(line)) : ''}</p>
+                    <p class="tnum mt-0.5 text-[13px] text-ink-soft">${rupiah(lineBasePrice(line))}</p>
+                    ${nonDefault.length ? `<p class="mt-1 text-[12px] text-ink-soft">${nonDefault.map((option) => escapeHtml(option.short_label)).join(', ')}</p>` : ''}
                 </div>
-                <button type="button" data-remove class="text-ink-soft hover:text-danger" aria-label="Hapus item">
+                <button type="button" data-remove class="text-ink-soft active:text-danger" aria-label="Hapus item">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
                 </button>
             </div>
@@ -381,18 +414,19 @@ if (cartEmpty) cartEmpty.hidden = lines.length > 0;
                     class="w-full rounded-md border border-line bg-ivory px-2.5 py-1.5 text-[13px] text-espresso placeholder:text-ink-soft/70 focus:border-caramel focus:outline-none focus:ring-2 focus:ring-caramel/30"
                     placeholder="Contoh: tanpa pedas, extra sambal">
             </label>
-            ${portionBlock}
-            ${isFood ? `<div class="mt-2"><p class="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-soft">Rasa / Level</p><div class="space-y-1.5">${noteChips}</div></div>` : ''}
             <div class="mt-2 flex items-center justify-between">
                 <div class="flex items-center gap-1">
-                    <button type="button" data-minus class="flex h-8 w-8 items-center justify-center rounded-md border border-line text-espresso hover:bg-sand" aria-label="Kurangi">-</button>
+                    <button type="button" data-minus class="flex h-8 w-8 items-center justify-center rounded-md border border-line text-espresso active:bg-sand" aria-label="Kurangi">-</button>
                     <span class="tnum w-8 text-center text-sm font-semibold">${line.qty}</span>
-                    <button type="button" data-plus class="flex h-8 w-8 items-center justify-center rounded-md border border-line text-espresso hover:bg-sand" aria-label="Tambah">+</button>
+                    <button type="button" data-plus class="flex h-8 w-8 items-center justify-center rounded-md border border-line text-espresso active:bg-sand" aria-label="Tambah">+</button>
                 </div>
                 <span class="tnum text-sm font-semibold text-espresso">${rupiah(lineTotal(line))}</span>
             </div>
         `;
 
+        row.querySelector('[data-edit-line]').addEventListener('click', () => {
+            if (item) openItemPanel(item, line);
+        });
         row.querySelector('[data-minus]').addEventListener('click', () => changeQty(line.key, -1));
         row.querySelector('[data-plus]').addEventListener('click', () => changeQty(line.key, 1));
         row.querySelector('[data-remove]').addEventListener('click', () => {
@@ -404,54 +438,12 @@ if (cartEmpty) cartEmpty.hidden = lines.length > 0;
         noteInput.addEventListener('input', () => {
             line.note = noteInput.value.slice(0, 120);
         });
-
-        const flushNote = () => {
+        noteInput.addEventListener('blur', () => {
             renderCart();
             renderGrid();
-        };
-        noteInput.addEventListener('blur', flushNote);
-
-        const applySpice = (option, delta) => {
-            const options = ['Pedas', 'Sedang', 'Tidak Pedas'];
-            const parts = (line.note || '').split(',').map((part) => part.trim()).filter(Boolean);
-            const others = parts.filter((part) => !options.includes(part));
-            const counts = { Pedas: 0, Sedang: 0, 'Tidak Pedas': 0 };
-            parts.filter((part) => options.includes(part)).forEach((part) => { counts[part] += 1; });
-
-            counts[option] = Math.max(0, counts[option] + delta);
-
-            const total = options.reduce((sum, opt) => sum + counts[opt], 0);
-            if (total > line.qty) {
-                toast(`Maksimal ${line.qty} pintasan rasa (sesuai jumlah item).`, 'danger');
-                return;
-            }
-
-            const tokens = [];
-            options.forEach((opt) => { for (let i = 0; i < counts[opt]; i += 1) tokens.push(opt); });
-            line.note = [...others, ...tokens].join(', ').slice(0, 120);
-            renderCart();
-            renderGrid();
-        };
-
-        row.querySelectorAll('[data-spice-plus]').forEach((btn) => {
-            btn.addEventListener('click', () => applySpice(btn.dataset.spicePlus, 1));
-        });
-        row.querySelectorAll('[data-spice-minus]').forEach((btn) => {
-            btn.addEventListener('click', () => applySpice(btn.dataset.spiceMinus, -1));
         });
 
-        const applyPortion = (delta) => {
-            const next = Math.max(0, Math.min(line.qty, Number(line.tanpaNasi || 0) + delta));
-            if (next === Number(line.tanpaNasi || 0)) return;
-            line.tanpaNasi = next;
-            renderCart();
-            renderGrid();
-        };
-
-        row.querySelector('[data-portion-plus]')?.addEventListener('click', () => applyPortion(1));
-        row.querySelector('[data-portion-minus]')?.addEventListener('click', () => applyPortion(-1));
-
-cartWrap.appendChild(row);
+        cartWrap.appendChild(row);
     });
 }
 
@@ -499,26 +491,218 @@ const variantModal = document.getElementById('variant-modal');
 const variantOptions = document.getElementById('variant-options');
 const variantTitle = document.getElementById('variant-title');
 
-function openVariantModal(item) {
-    if (!variantModal) return;
+let panelState = null;
+
+function optionCheckIcon() {
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+}
+
+function openItemPanel(item, line = null) {
+    if (!variantModal || !variantOptions) return;
+
+    const hasVariants = item.variants.length > 0;
+    const hasGroups = (item.modifier_groups || []).length > 0;
+
+    if (!hasVariants && !hasGroups) {
+        addToCart(item, null);
+        return;
+    }
+
+    const variantId = line?.variant_id ? Number(line.variant_id) : null;
+    const optionIds = new Set(
+        (line?.option_ids || defaultOptionIds(item, variantId)).map(Number)
+    );
+
+    panelState = {
+        item,
+        editingKey: line?.key || null,
+        variantId,
+        optionIds,
+        qty: line?.qty || 1,
+        note: line?.note || '',
+    };
+
+    renderItemPanel();
+    openModal(variantModal);
+}
+
+function renderItemPanel() {
+    if (!panelState || !variantOptions) return;
+
+    const { item } = panelState;
     variantTitle.textContent = item.name;
     variantOptions.innerHTML = '';
 
-    item.variants.forEach((variant) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.disabled = !variant.available;
-        button.className = 'flex w-full items-center justify-between rounded-lg border border-line bg-white px-4 py-3 text-left hover:border-caramel disabled:opacity-50';
-        button.innerHTML = `<span class="text-sm font-medium text-espresso">${escapeHtml(variant.name)}</span><span class="tnum text-sm text-ink-soft">${rupiah(variant.price)}</span>`;
-        button.addEventListener('click', () => {
-            addToCart(item, variant);
-            closeModal(variantModal);
+    if (item.variants.length) {
+        const variantWrap = document.createElement('div');
+        variantWrap.className = 'space-y-2';
+        variantWrap.innerHTML = '<p class="text-[11px] font-medium uppercase tracking-wide text-ink-soft">Varian / Ukuran</p>';
+
+        const grid = document.createElement('div');
+        grid.className = 'grid gap-2 sm:grid-cols-2';
+
+        item.variants.forEach((variant) => {
+            const selected = Number(panelState.variantId) === Number(variant.id);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.disabled = !variant.available;
+            button.className = `flex min-h-[48px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left active:bg-sand disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-walnut bg-gold-soft' : 'border-line bg-white'}`;
+            button.innerHTML = `<span class="text-sm font-medium text-espresso">${escapeHtml(variant.name)}</span><span class="tnum text-sm text-ink-soft">${rupiah(variant.price)}</span>`;
+            button.addEventListener('click', () => {
+                panelState.variantId = Number(variant.id);
+                panelState.optionIds = new Set(defaultOptionIds(item, panelState.variantId));
+                renderItemPanel();
+            });
+            grid.appendChild(button);
         });
-        variantOptions.appendChild(button);
+
+        variantWrap.appendChild(grid);
+        variantOptions.appendChild(variantWrap);
+    }
+
+    const groups = groupsForItem(item, panelState.variantId);
+
+    groups.forEach((group) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'mt-3 space-y-2';
+
+        const selectedInGroup = group.options
+            .filter((option) => panelState.optionIds.has(Number(option.id)))
+            .map((option) => Number(option.id));
+
+        const hint = group.selection === 'single'
+            ? 'Pilih satu'
+            : `Bisa lebih dari satu${group.max_select ? ' (maks '+group.max_select+')' : ''}`;
+
+        wrap.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-medium uppercase tracking-wide text-ink-soft">${escapeHtml(group.name)}</p>
+                <span class="text-[11px] text-ink-soft">${group.is_required ? 'Wajib' : hint}</span>
+            </div>
+        `;
+
+        const grid = document.createElement('div');
+        grid.className = 'grid gap-2 sm:grid-cols-2';
+
+        group.options.forEach((option) => {
+            const selected = panelState.optionIds.has(Number(option.id));
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = `flex min-h-[48px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left active:bg-sand ${selected ? 'border-walnut bg-gold-soft' : 'border-line bg-white'}`;
+            button.innerHTML = `
+                <span class="flex min-w-0 items-center gap-2">
+                    <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-walnut bg-walnut text-white' : 'border-line text-transparent'}">${optionCheckIcon()}</span>
+                    <span class="truncate text-sm font-medium text-espresso">${escapeHtml(option.name)}</span>
+                </span>
+                <span class="tnum shrink-0 text-[12px] text-ink-soft">${Number(option.price_delta) === 0 ? '' : '+ ' + rupiah(option.price_delta)}</span>
+            `;
+            button.addEventListener('click', () => {
+                const id = Number(option.id);
+                const groupIds = group.options.map((row) => Number(row.id));
+
+                if (group.selection === 'single') {
+                    if (panelState.optionIds.has(id) && !group.is_required) {
+                        panelState.optionIds.delete(id);
+                    } else {
+                        groupIds.forEach((groupId) => panelState.optionIds.delete(groupId));
+                        panelState.optionIds.add(id);
+                    }
+                } else if (panelState.optionIds.has(id)) {
+                    panelState.optionIds.delete(id);
+                } else {
+                    const count = groupIds.filter((groupId) => panelState.optionIds.has(groupId)).length;
+
+                    if (group.max_select && count >= Number(group.max_select)) {
+                        toast(`${group.name} maksimal ${group.max_select} pilihan.`, 'danger');
+                        return;
+                    }
+
+                    panelState.optionIds.add(id);
+                }
+
+                renderItemPanel();
+            });
+
+            grid.appendChild(button);
+        });
+
+        wrap.appendChild(grid);
+        variantOptions.appendChild(wrap);
     });
 
-    openModal(variantModal);
+    const footer = document.createElement('div');
+    footer.className = 'sticky bottom-0 -mx-1 mt-4 space-y-3 border-t border-line bg-paper px-1 pt-3';
+    footer.innerHTML = `
+        <div class="flex items-center justify-between gap-3">
+            <span class="text-sm font-medium text-espresso">Jumlah</span>
+            <div class="flex items-center gap-2">
+                <button type="button" data-panel-minus class="flex h-10 w-10 items-center justify-center rounded-md border border-line text-espresso active:bg-sand" aria-label="Kurangi jumlah">-</button>
+                <span class="tnum w-8 text-center text-base font-semibold text-espresso">${panelState.qty}</span>
+                <button type="button" data-panel-plus class="flex h-10 w-10 items-center justify-center rounded-md border border-line text-espresso active:bg-sand" aria-label="Tambah jumlah">+</button>
+            </div>
+        </div>
+        <label class="block">
+            <span class="mb-1 block text-[11px] font-medium uppercase tracking-wide text-ink-soft">Catatan (opsional)</span>
+            <input type="text" data-panel-note maxlength="120" value="${escapeHtml(panelState.note || '')}" class="w-full rounded-md border border-line bg-ivory px-2.5 py-2 text-[13px] text-espresso focus:border-caramel focus:outline-none focus:ring-2 focus:ring-caramel/30" placeholder="Contoh: tanpa es, extra shot">
+        </label>
+        <button type="button" data-panel-add class="btn btn-primary w-full"></button>
+    `;
+
+    footer.querySelector('[data-panel-minus]').addEventListener('click', () => {
+        panelState.qty = Math.max(1, panelState.qty - 1);
+        renderItemPanel();
+    });
+    footer.querySelector('[data-panel-plus]').addEventListener('click', () => {
+        panelState.qty = Math.min(99, panelState.qty + 1);
+        renderItemPanel();
+    });
+    const noteInput = footer.querySelector('[data-panel-note]');
+    noteInput.addEventListener('input', () => {
+        panelState.note = noteInput.value.slice(0, 120);
+    });
+
+    const variant = item.variants.find((row) => Number(row.id) === Number(panelState.variantId)) || null;
+    const requiresVariant = item.variants.length > 0 && !variant;
+    const missingRequired = groups.some((group) => {
+        if (!group.is_required) return false;
+
+        return !group.options.some((option) => panelState.optionIds.has(Number(option.id)));
+    });
+    const addButton = footer.querySelector('[data-panel-add]');
+    addButton.disabled = requiresVariant || missingRequired;
+
+    const selectedOptions = [...panelState.optionIds]
+        .map((id) => optionOf(item, id))
+        .filter(Boolean);
+    const basePrice = variant ? Number(variant.price || 0) : Number(item.price || 0);
+    const unitPrice = basePrice + selectedOptions.reduce((sum, option) => sum + Number(option.price_delta || 0), 0);
+    const label = requiresVariant
+        ? 'Pilih varian dulu'
+        : (missingRequired ? 'Lengkapi pilihan wajib' : `${panelState.editingKey ? 'Simpan perubahan' : 'Tambah ke pesanan'} - ${rupiah(unitPrice * panelState.qty)}`);
+
+    addButton.textContent = label;
+    addButton.addEventListener('click', () => {
+        if (addButton.disabled) return;
+
+        savePanelLine(item, variant, [...panelState.optionIds], panelState.qty, panelState.note, panelState.editingKey);
+        closeModal(variantModal);
+    });
+
+    variantOptions.appendChild(footer);
 }
+
+repeatBtn?.addEventListener('click', () => {
+    if (!cart.size) return;
+
+    const line = lastLineKey ? cart.get(lastLineKey) : [...cart.values()].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))[0];
+
+    if (!line) return;
+
+    line.qty += 1;
+    lastLineKey = line.key;
+    renderCart();
+    renderGrid();
+});
 
 const payModal = document.getElementById('pay-modal');
 const payTotal = document.getElementById('pay-total');
@@ -715,6 +899,7 @@ function buildReceiptRows(options, H) {
     const methodLabel = methodLabels[method] || String(method).toUpperCase();
 
     const rows = [];
+    if ((outlet.name || '').trim() !== '') rows.push(center(String(outlet.name).toUpperCase()));
     wrap(outlet.address || '').forEach((l) => { if (l) rows.push(center(l)); });
     rows.push(sep);
     rows.push('No. Pesanan : ' + orderNo);
@@ -729,6 +914,11 @@ rows.push('Customer    : ' + (customer || '-'));
     lines.forEach((line) => {
         itemLines(line.qty + ' x ' + line.name, money(line.price * line.qty)).forEach((row) => rows.push(row));
         if (line.note) rows.push('   * ' + line.note);
+        (line.modifiers || []).forEach((modifier) => {
+            const delta = Number(modifier.price_delta || 0);
+            if (delta === 0) return;
+            rows.push('   ' + (delta > 0 ? '+' : '-') + ' ' + modifier.short_label + ' ' + money(Math.abs(delta)));
+        });
     });
     rows.push(sep);
     rows.push(twoCol('Total Qty', String(qtyTotal)));
@@ -741,9 +931,8 @@ rows.push(twoCol('Pembayaran', methodLabel));
     }
     rows.push('Status: ' + (paid ? 'LUNAS' : 'TERBUKA'));
     rows.push(sep);
-rows.push(center(outlet.footer || 'Terima kasih'));
+    if ((outlet.footer || '').trim() !== '') rows.push(center(outlet.footer));
     rows.push(center('Kasir: ' + (outlet.cashier || '-')));
-    rows.push(center('@narafitnessresto'));
     rows.push(center('created by MasakSeni'));
 
     return rows;
@@ -764,6 +953,11 @@ function buildKitchenRows(options, H) {
     items.forEach((lineItem) => {
         wrap((lineItem.qty + '   ' + lineItem.name).toUpperCase()).forEach((row) => rows.push(row));
         if (lineItem.note) rows.push('      >> ' + lineItem.note.toUpperCase());
+        (lineItem.modifiers || []).forEach((modifier) => {
+            const option = lineItem.menu_item_id ? optionOf(itemsById.get(lineItem.menu_item_id), modifier.option_id) : null;
+            const isDefault = option?.is_default ?? modifier.is_default ?? false;
+            if (!isDefault) rows.push('      + ' + String(modifier.short_label || '').toUpperCase());
+        });
     });
     rows.push(sep);
     rows.push('Kasir: ' + (outlet.cashier || '-'));
@@ -825,6 +1019,8 @@ function openReceiptPreview(options = {}) {
             name: line.name,
             price: Number(line.price || 0),
             note: line.note,
+            menu_item_id: line.menu_item_id,
+            modifiers: line.modifiers || [],
         })) : []);
     const lines = [...existingLines, ...newLines];
     const kitchenLines = newLines;
@@ -1081,33 +1277,14 @@ async function submitOrder(withPayment) {
     if (!requireOrderLabel()) return;
 
 const type = typeSelect.value;
-    const items = [];
-    [...cart.values()].forEach((line) => {
-        const normal = lineNormalCount(line);
-        const tanpa = Number(line.tanpaNasi || 0);
-
-        if (normal > 0 || tanpa === 0) {
-            items.push({
-                id: line.existingNormalId || null,
-                menu_item_id: line.menu_item_id,
-                variant_id: line.variant_id,
-                qty: normal > 0 ? normal : line.qty,
-                note: line.note || null,
-                portion: null,
-            });
-        }
-
-        if (tanpa > 0) {
-            items.push({
-                id: line.existingTanpaId || null,
-                menu_item_id: line.menu_item_id,
-                variant_id: line.variant_id,
-                qty: tanpa,
-                note: line.note || null,
-                portion: 'tanpa_nasi',
-            });
-        }
-    });
+    const items = [...cart.values()].map((line) => ({
+        id: line.existingId || null,
+        menu_item_id: line.menu_item_id,
+        variant_id: line.variant_id,
+        qty: line.qty,
+        note: line.note || null,
+        option_ids: line.option_ids || [],
+    }));
 
     const payload = {
         idempotency_key: idempotencyKey,

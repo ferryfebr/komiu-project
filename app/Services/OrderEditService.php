@@ -4,22 +4,30 @@ namespace App\Services;
 
 use App\Models\DailySummary;
 use App\Models\MenuItem;
+use App\Models\MenuItemVariant;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderItemModifier;
 use App\Models\OrderRefund;
 use App\Models\StockMovement;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class OrderEditService
 {
-    public function __construct(private readonly PrintService $print) {}
+    public function __construct(
+        private readonly PrintService $print,
+        private readonly ModifierResolver $modifiers,
+        private readonly RecipeConsumptionService $consumption,
+        private readonly HppCalculator $hpp,
+    ) {}
 
     /**
      * Sinkronkan isi open bill dengan daftar item yang diinginkan kasir.
      *
-     * @param  array<int, array{id?:?int, menu_item_id?:?int, variant_id?:?int, qty?:int, note?:?string}>  $lines
+     * @param  array<int, array{id?:?int, menu_item_id?:?int, variant_id?:?int, qty?:int, note?:?string, option_ids?:array<int, int>}>  $lines
      */
     public function syncOpenOrder(Order $order, User $user, array $lines): Order
     {
@@ -30,7 +38,7 @@ class OrderEditService
         $this->assertShiftRunning($order);
 
         $order = DB::transaction(function () use ($order, $user, $lines) {
-            $locked = Order::with('items')->lockForUpdate()->findOrFail($order->id);
+            $locked = Order::with(['items.modifiers'])->lockForUpdate()->findOrFail($order->id);
             $existing = $locked->items->keyBy('id');
             $submittedIds = [];
             $printItems = [];
@@ -53,11 +61,65 @@ class OrderEditService
 
                     if ($qty === 0) {
                         $this->voidItem($item, $user, 'Dihapus saat edit');
+
                         continue;
                     }
 
                     $noteChanged = trim((string) $item->note) !== trim((string) $note);
                     $oldQty = (int) $item->qty;
+                    $optionIdsProvided = array_key_exists('option_ids', $row);
+                    $variantProvided = array_key_exists('variant_id', $row);
+
+                    if ($optionIdsProvided || $variantProvided) {
+                        $oldOptionIds = $item->modifiers
+                            ->pluck('option_id')
+                            ->filter()
+                            ->map(fn ($optionId) => (int) $optionId)
+                            ->sort()
+                            ->values()
+                            ->all();
+                        $newOptionIds = collect($row['option_ids'] ?? [])
+                            ->map(fn ($optionId) => (int) $optionId)
+                            ->filter()
+                            ->sort()
+                            ->values()
+                            ->all();
+                        $oldVariantId = $item->variant_id !== null ? (int) $item->variant_id : null;
+                        $newVariantId = array_key_exists('variant_id', $row)
+                            ? ($row['variant_id'] !== null ? (int) $row['variant_id'] : null)
+                            : $oldVariantId;
+
+                        if ($newOptionIds !== $oldOptionIds || $newVariantId !== $oldVariantId) {
+                            $this->returnConfiguredStock($item, $oldQty, $user, 'Perubahan pilihan saat edit');
+
+                            $configRow = $row;
+                            $configRow['variant_id'] = $newVariantId;
+                            $config = $this->resolveConfig($configRow, $item->menu_item_id);
+                            $item->update([
+                                'variant_id' => $config['variant']?->id,
+                                'name_snapshot' => $config['name'],
+                                'unit_price' => $config['unit_price'],
+                                'unit_hpp' => $config['unit_hpp'],
+                                'qty' => $qty,
+                                'note' => $note,
+                                'consumption' => $config['consumption'] === [] ? null : $config['consumption'],
+                            ]);
+                            $this->replaceModifiers($item, $config['selection']['options']);
+                            $this->consumeConfiguredStock($locked, $item, $config, $qty, $user, 'Perubahan pilihan saat edit');
+                            $item->refresh();
+                            $item->load('modifiers');
+
+                            $printItem = $item->replicate(['id']);
+                            $printItem->setRelation('modifiers', $item->modifiers);
+                            $printItem->kitchen_label = 'PERUBAHAN';
+                            $printItems[] = $printItem;
+                            $hasPrint = true;
+
+                            $submittedIds[] = $id;
+
+                            continue;
+                        }
+                    }
 
                     if ($qty < $oldQty) {
                         $this->reduceItem($item, $oldQty - $qty, $user, 'Dikurangi saat edit');
@@ -70,10 +132,12 @@ class OrderEditService
                     } elseif ($qty > $oldQty) {
                         $delta = $qty - $oldQty;
                         $this->consumeStock($item->menuItem, $delta, $locked, $user, 'Penambahan saat edit');
+                        $this->consumption->consume($locked, $item, $user, $delta);
 
                         $deltaItem = $item->replicate(['id']);
                         $deltaItem->qty = $delta;
                         $deltaItem->note = $note;
+                        $deltaItem->setRelation('modifiers', $item->modifiers);
                         $deltaItem->kitchen_label = 'PENAMBAHAN';
                         $printItems[] = $deltaItem;
                         $hasPrint = true;
@@ -256,20 +320,45 @@ class OrderEditService
         $clone = $item->replicate(['id']);
         $clone->qty = $qty;
         $clone->note = $note;
+        $clone->setRelation('modifiers', $item->modifiers);
         $clone->kitchen_label = 'PERUBAHAN';
         $printItems[] = $clone;
     }
 
     private function createItem(Order $order, User $user, array $row, int $qty, ?string $note, int $batchNo): OrderItem
     {
-        $menu = MenuItem::with('variants')->lockForUpdate()->find($row['menu_item_id'] ?? null);
+        $config = $this->resolveConfig($row, $row['menu_item_id'] ?? null);
+
+        $item = OrderItem::create([
+            'order_id' => $order->id,
+            'menu_item_id' => $config['menu']->id,
+            'variant_id' => $config['variant']?->id,
+            'name_snapshot' => $config['name'],
+            'unit_price' => $config['unit_price'],
+            'unit_hpp' => $config['unit_hpp'],
+            'qty' => $qty,
+            'note' => $note,
+            'consumption' => $config['consumption'] === [] ? null : $config['consumption'],
+            'batch_no' => $batchNo,
+            'status' => 'active',
+        ]);
+
+        $this->replaceModifiers($item, $config['selection']['options']);
+        $this->consumeConfiguredStock($order, $item, $config, $qty, $user, 'Penambahan saat edit');
+        $item->load('modifiers');
+
+        return $item;
+    }
+
+    /**
+     * @return array{menu: MenuItem, variant: ?MenuItemVariant, name: string, unit_price: int, unit_hpp: ?int, consumption: array<int, array{ingredient_id:int, qty_per_unit:int}>, selection: array<string, mixed>}
+     */
+    private function resolveConfig(array $row, int|string|null $menuItemId): array
+    {
+        $menu = MenuItem::with('variants')->lockForUpdate()->find($menuItemId);
         if (! $menu || ! $menu->is_available || ($menu->track_stock && $menu->stock_qty <= 0)) {
             throw ValidationException::withMessages(['items' => 'Ada item yang tidak tersedia.']);
         }
-
-        $portion = ($row['portion'] ?? null) === MenuItem::PORTION_TANPA_NASI
-            ? MenuItem::PORTION_TANPA_NASI
-            : null;
 
         $unitPrice = (int) $menu->price;
         $unitHpp = $menu->hpp;
@@ -286,38 +375,69 @@ class OrderEditService
             $name .= ' - '.$variant->name;
         }
 
-        if ($portion === MenuItem::PORTION_TANPA_NASI) {
-            $unitPrice = $menu->priceForPortion($portion, $unitPrice);
-            $unitHpp = $menu->hppForPortion($portion, $unitHpp);
-            $name .= ' - TANPA NASI';
+        $hasRecipe = $menu->recipes()->exists();
+
+        if ($menu->track_stock && $hasRecipe) {
+            throw ValidationException::withMessages([
+                'items' => 'Menu tidak boleh memakai stok menu dan resep bahan sekaligus.',
+            ]);
         }
 
-        $this->consumeStock($menu, $qty, $order, $user, 'Penambahan saat edit');
+        $selection = $this->modifiers->resolve($menu, $variant?->id, $row['option_ids'] ?? []);
+        $consumption = $this->consumption->resolve($menu, $variant?->id, $selection['options']);
 
-        return OrderItem::create([
-            'order_id' => $order->id,
-            'menu_item_id' => $menu->id,
-            'variant_id' => $variant?->id,
-            'name_snapshot' => $name,
-            'unit_price' => $unitPrice,
+        if ($hasRecipe) {
+            $unitHpp = $this->hpp->fromConsumption($consumption, $this->hpp->manualCost($menu, $variant?->id));
+        }
+
+        return [
+            'menu' => $menu,
+            'variant' => $variant,
+            'name' => $name,
+            'unit_price' => $unitPrice + $selection['price_delta'],
             'unit_hpp' => $unitHpp,
-            'qty' => $qty,
-            'note' => $note,
-            'portion' => $portion,
-            'batch_no' => $batchNo,
-            'status' => 'active',
-        ]);
+            'consumption' => $consumption,
+            'selection' => $selection,
+        ];
+    }
+
+    private function replaceModifiers(OrderItem $item, Collection $options): void
+    {
+        $item->modifiers()->delete();
+
+        foreach ($options as $option) {
+            OrderItemModifier::create([
+                'order_item_id' => $item->id,
+                'option_id' => $option->id,
+                'group_name' => $option->group?->name ?? '-',
+                'option_name' => $option->name,
+                'short_label' => $option->short_label,
+                'price_delta' => $option->price_delta,
+            ]);
+        }
+    }
+
+    private function consumeConfiguredStock(Order $order, OrderItem $item, array $config, int $qty, User $user, string $reason): void
+    {
+        $this->consumeStock($config['menu'], $qty, $order, $user, $reason);
+        $this->consumption->consume($order, $item, $user, $qty);
+    }
+
+    private function returnConfiguredStock(OrderItem $item, int $qty, User $user, string $reason): void
+    {
+        $this->returnStock($item->menuItem, $qty, $item->order_id, $user, $reason);
+        $this->consumption->return($item, $qty, $user, $reason);
     }
 
     private function voidItem(OrderItem $item, User $user, string $reason): void
     {
+        $this->returnConfiguredStock($item, (int) $item->qty, $user, $reason);
+
         $item->update([
             'status' => 'void',
             'void_reason' => $reason,
             'voided_by' => $user->id,
         ]);
-
-        $this->returnStock($item->menuItem, (int) $item->qty, $item->order_id, $user, $reason);
     }
 
     private function reduceItem(OrderItem $item, int $qty, User $user, string $reason): void
@@ -327,7 +447,7 @@ class OrderEditService
         }
 
         $item->update(['qty' => max(0, (int) $item->qty - $qty)]);
-        $this->returnStock($item->menuItem, $qty, $item->order_id, $user, $reason);
+        $this->returnConfiguredStock($item, $qty, $user, $reason);
     }
 
     private function consumeStock(?MenuItem $menu, int $qty, Order $order, User $user, string $reason): void

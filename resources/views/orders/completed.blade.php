@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Pesanan selesai - Nara POS')
+@section('title', 'Pesanan selesai - Komiu Project')
 
 @section('content')
     <div class="flex flex-wrap items-end justify-between gap-3">
@@ -140,7 +140,7 @@
                                     </button>
 
                                     @php $activeItems = $order->items->where('status', 'active'); @endphp
-                                    @if ($order->shift && $order->shift->closed_at === null && $activeItems->isNotEmpty() && (auth()->user()->isOwner() || auth()->id() === $order->cashier_id))
+                                    @if ($order->shift && $order->shift->closed_at === null && $activeItems->isNotEmpty() && (auth()->user()->hasPermission('orders.view_all') || auth()->id() === $order->cashier_id))
                                         <button type="button" data-modal-open="#order-refund-{{ $order->id }}" class="btn btn-danger btn-sm">
                                             <x-icon name="minus" :size="15" /> Edit / Refund
                                         </button>
@@ -203,7 +203,7 @@
         </div>
 
         @php $activeItems = $order->items->where('status', 'active'); @endphp
-        @if ($order->status === 'paid' && $order->shift && $order->shift->closed_at === null && $activeItems->isNotEmpty() && (auth()->user()->isOwner() || auth()->id() === $order->cashier_id))
+        @if ($order->status === 'paid' && $order->shift && $order->shift->closed_at === null && $activeItems->isNotEmpty() && (auth()->user()->hasPermission('orders.view_all') || auth()->id() === $order->cashier_id))
             <div id="order-refund-{{ $order->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-espresso/40 px-4">
                 <div class="w-full max-w-lg rounded-xl bg-paper p-5 shadow-xl">
                     <div class="flex items-start justify-between">

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Menu - Nara POS')
+@section('title', 'Menu - Komiu Project')
 
 @section('content')
     <div class="flex flex-wrap items-end justify-between gap-3">
@@ -35,15 +35,11 @@
                 <select name="category_id" class="input input-sm" required>
                     <option value="">Kategori</option>
                     @foreach ($categories as $category)
-                        <option value="{{ $category->id }}" data-food="{{ str_contains(strtolower($category->name), 'makanan') ? '1' : '0' }}">{{ $category->name }}</option>
+                        <option value="{{ $category->id }}">{{ $category->name }}</option>
                     @endforeach
                 </select>
                 <input name="price" type="text" inputmode="numeric" data-rupiah class="input input-sm tnum" placeholder="Harga dasar" required>
                 <input name="hpp" type="text" inputmode="numeric" data-rupiah class="input input-sm tnum" placeholder="Harga HPP (opsional)">
-                <div data-tanpa-nasi-fields class="col-span-2 grid grid-cols-2 gap-2" hidden>
-                    <input name="price_tanpa_nasi" type="text" inputmode="numeric" data-rupiah class="input input-sm tnum" placeholder="Harga tanpa nasi (opsional)">
-                    <input name="hpp_tanpa_nasi" type="text" inputmode="numeric" data-rupiah class="input input-sm tnum" placeholder="HPP tanpa nasi (opsional)">
-                </div>
 
                 <div class="col-span-2 mt-1">
                     <p class="label">Varian / ukuran (opsional)</p>
@@ -118,12 +114,8 @@
                                         @else
                                             <span class="badge badge-warning">HPP belum diisi</span>
                                         @endif
-                                        @if ($item->price_tanpa_nasi !== null || $item->hpp_tanpa_nasi !== null)
-                                            <p class="mt-1 text-[11px] text-ink-soft">
-                                                Tanpa nasi:
-                                                {{ $item->price_tanpa_nasi !== null ? 'Rp'.number_format($item->price_tanpa_nasi, 0, ',', '.') : '-' }}
-                                                / HPP {{ $item->hpp_tanpa_nasi !== null ? 'Rp'.number_format($item->hpp_tanpa_nasi, 0, ',', '.') : '-' }}
-                                            </p>
+                                        @if ($item->hpp_source === 'recipe')
+                                            <p class="mt-1"><span class="badge badge-neutral">Dari resep</span></p>
                                         @endif
                                     </td>
                                     <td>
@@ -134,6 +126,7 @@
                                         @endif
                                     </td>
                                     <td class="text-right">
+                                        <a href="{{ route('menu.recipe', $item) }}" class="btn btn-secondary btn-sm">Resep</a>
                                         <button type="button" data-modal-open="#menu-edit-{{ $item->id }}" class="btn btn-secondary btn-sm">Edit</button>
                                         <form method="POST" action="{{ route('menu.toggle', $item) }}" class="inline">
                                             @csrf
@@ -193,15 +186,11 @@
                         <input name="name" value="{{ $item->name }}" class="input input-sm" required maxlength="80">
                         <div class="grid grid-cols-2 gap-2">
                             <input name="price" type="text" inputmode="numeric" data-rupiah value="{{ $item->price }}" class="input input-sm tnum" required placeholder="Harga">
-                            <input name="hpp" type="text" inputmode="numeric" data-rupiah value="{{ $item->hpp }}" class="input input-sm tnum" placeholder="HPP">
-                        </div>
-                        <div data-tanpa-nasi-fields class="grid grid-cols-2 gap-2" hidden>
-                            <input name="price_tanpa_nasi" type="text" inputmode="numeric" data-rupiah value="{{ $item->price_tanpa_nasi }}" class="input input-sm tnum" placeholder="Harga tanpa nasi">
-                            <input name="hpp_tanpa_nasi" type="text" inputmode="numeric" data-rupiah value="{{ $item->hpp_tanpa_nasi }}" class="input input-sm tnum" placeholder="HPP tanpa nasi">
+                            <input name="hpp" type="text" inputmode="numeric" data-rupiah value="{{ $item->hpp }}" class="input input-sm tnum" placeholder="{{ $item->hpp_source === 'recipe' ? 'HPP dari resep' : 'HPP' }}" @disabled($item->hpp_source === 'recipe')>
                         </div>
                         <select name="category_id" class="input input-sm">
                             @foreach ($categories as $option)
-                                <option value="{{ $option->id }}" data-food="{{ str_contains(strtolower($option->name), 'makanan') ? '1' : '0' }}" @selected($option->id === $item->category_id)>{{ $option->name }}</option>
+                                <option value="{{ $option->id }}" @selected($option->id === $item->category_id)>{{ $option->name }}</option>
                             @endforeach
                         </select>
 

@@ -7,13 +7,12 @@ use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Printer;
-use App\Models\Reservation;
 use App\Models\Shift;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-class ShiftReservationTest extends TestCase
+class ShiftTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -100,37 +99,5 @@ class ShiftReservationTest extends TestCase
 
         $response->assertOk();
         $this->assertStringContainsString('spreadsheetml', (string) $response->headers->get('content-type'));
-    }
-
-    public function test_reservasi_store_update_delete(): void
-    {
-        $this->actingAs($this->kasir)->post(route('reservations.store'), [
-            'customer_name' => 'Budi',
-            'phone' => '08123',
-            'party_size' => 4,
-            'reserved_at' => now()->addDay()->format('Y-m-d H:i'),
-            'table_label' => 'A1',
-        ])->assertRedirect();
-
-        $reservation = Reservation::where('customer_name', 'Budi')->firstOrFail();
-
-        $this->actingAs($this->kasir)
-            ->post(route('reservations.status', $reservation), ['status' => 'confirmed'])
-            ->assertRedirect();
-        $this->assertSame('confirmed', $reservation->fresh()->status);
-
-        $this->actingAs($this->kasir)
-            ->delete(route('reservations.destroy', $reservation))
-            ->assertRedirect();
-        $this->assertDatabaseMissing('reservations', ['id' => $reservation->id]);
-    }
-
-    public function test_reservasi_validasi_party_size(): void
-    {
-        $this->actingAs($this->kasir)->post(route('reservations.store'), [
-            'customer_name' => 'Budi',
-            'party_size' => 0,
-            'reserved_at' => now()->addDay()->format('Y-m-d H:i'),
-        ])->assertSessionHasErrors('party_size');
     }
 }

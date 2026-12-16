@@ -6,6 +6,7 @@ use App\Models\DailySummary;
 use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\OrderItemModifier;
 use App\Models\Payment;
 use App\Models\Setting;
 use App\Models\StockMovement;
@@ -15,7 +16,12 @@ use Illuminate\Validation\ValidationException;
 
 class OrderService
 {
-    public function __construct(private readonly PrintService $print) {}
+    public function __construct(
+        private readonly PrintService $print,
+        private readonly ModifierResolver $modifiers,
+        private readonly RecipeConsumptionService $consumption,
+        private readonly HppCalculator $hpp,
+    ) {}
 
     /**
      * @param  array{type?:string, table_label?:?string, queue_no?:?string, idempotency_key:string, items:array<int,array{menu_item_id:int, variant_id?:?int, qty:int, note?:?string}>}  $payload
@@ -113,7 +119,7 @@ class OrderService
     }
 
     /**
-     * @param  array<int, array{menu_item_id:int, variant_id?:?int, qty:int, note?:?string}>  $rows
+     * @param  array<int, array{menu_item_id:int, variant_id?:?int, qty:int, note?:?string, option_ids?:array<int, int>}>  $rows
      */
     private function appendItems(Order $order, User $user, array $rows, int $batchNo): int
     {
@@ -126,9 +132,6 @@ class OrderService
             }
 
             $qty = max(1, min(99, (int) ($row['qty'] ?? 1)));
-            $portion = ($row['portion'] ?? null) === MenuItem::PORTION_TANPA_NASI
-                ? MenuItem::PORTION_TANPA_NASI
-                : null;
 
             $unitPrice = $menu->price;
             $unitHpp = $menu->hpp;
@@ -145,10 +148,20 @@ class OrderService
                 $name .= ' - '.$variant->name;
             }
 
-            if ($portion === MenuItem::PORTION_TANPA_NASI) {
-                $unitPrice = $menu->priceForPortion($portion, $unitPrice);
-                $unitHpp = $menu->hppForPortion($portion, $unitHpp);
-                $name .= ' - TANPA NASI';
+            $hasRecipe = $menu->recipes()->exists();
+
+            if ($menu->track_stock && $hasRecipe) {
+                throw ValidationException::withMessages([
+                    'items' => 'Menu tidak boleh memakai stok menu dan resep bahan sekaligus.',
+                ]);
+            }
+
+            $selection = $this->modifiers->resolve($menu, $variant?->id, $row['option_ids'] ?? []);
+            $consumption = $this->consumption->resolve($menu, $variant?->id, $selection['options']);
+            $unitPrice = (int) $unitPrice + $selection['price_delta'];
+
+            if ($hasRecipe) {
+                $unitHpp = $this->hpp->fromConsumption($consumption, $this->hpp->manualCost($menu, $variant?->id));
             }
 
             if ($menu->track_stock) {
@@ -168,7 +181,7 @@ class OrderService
                 ]);
             }
 
-            OrderItem::create([
+            $item = OrderItem::create([
                 'order_id' => $order->id,
                 'menu_item_id' => $menu->id,
                 'variant_id' => $variant?->id,
@@ -177,10 +190,23 @@ class OrderService
                 'unit_hpp' => $unitHpp,
                 'qty' => $qty,
                 'note' => isset($row['note']) ? trim(substr($row['note'], 0, 120)) : null,
-                'portion' => $portion,
+                'consumption' => $consumption === [] ? null : $consumption,
                 'batch_no' => $batchNo,
                 'status' => 'active',
             ]);
+
+            foreach ($selection['options'] as $option) {
+                OrderItemModifier::create([
+                    'order_item_id' => $item->id,
+                    'option_id' => $option->id,
+                    'group_name' => $option->group?->name ?? '-',
+                    'option_name' => $option->name,
+                    'short_label' => $option->short_label,
+                    'price_delta' => $option->price_delta,
+                ]);
+            }
+
+            $this->consumption->consume($order, $item, $user);
 
             $subtotal += $unitPrice * $qty;
         }
@@ -241,7 +267,7 @@ class OrderService
             throw ValidationException::withMessages(['order' => 'Order sudah dibatalkan.']);
         }
 
-        if ($order->status === 'paid' && ! $user->isOwner()) {
+        if ($order->status === 'paid' && ! $user->hasPermission('orders.void_paid.approve')) {
             throw ValidationException::withMessages(['order' => 'Pembatalan setelah bayar butuh persetujuan owner.']);
         }
 
@@ -260,6 +286,8 @@ class OrderService
                 if ($item->status !== 'active') {
                     continue;
                 }
+
+                $this->consumption->return($item, (int) $item->qty, $user, $reason);
 
                 $item->update([
                     'status' => 'void',
@@ -287,7 +315,7 @@ class OrderService
                 'voided_at' => now(),
                 'void_reason' => $reason,
                 'voided_by' => $user->id,
-                'void_approved_by' => $user->isOwner() ? $user->id : $approver?->id,
+                'void_approved_by' => $user->hasPermission('orders.void_paid.approve') ? $user->id : $approver?->id,
             ]);
 
             return $order->fresh(['items', 'payments']);

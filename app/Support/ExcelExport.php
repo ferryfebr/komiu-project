@@ -22,7 +22,7 @@ class ExcelExport
         @ini_set('memory_limit', '512M');
         @set_time_limit(120);
 
-        $spreadsheet = new Spreadsheet();
+        $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle(mb_substr($sheetTitle, 0, 31));
 
@@ -128,7 +128,7 @@ class ExcelExport
             $dir = sys_get_temp_dir();
         }
 
-        $path = @tempnam($dir, 'nara-xlsx-');
+        $path = @tempnam($dir, 'komiu-xlsx-');
 
         if ($path === false) {
             throw new \RuntimeException('Tidak bisa membuat file sementara untuk export.');

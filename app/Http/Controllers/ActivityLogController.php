@@ -45,17 +45,31 @@ class ActivityLogController extends Controller
             'cashier_updated' => 'Akun kasir diubah',
             'cashier_toggled' => 'Status akun kasir diubah',
             'cashier_deleted' => 'Akun kasir dihapus',
+            'account_created' => 'Akun baru',
+            'account_updated' => 'Akun diubah',
+            'account_toggled' => 'Status akun diubah',
+            'account_deleted' => 'Akun dihapus',
+            'account_password_updated' => 'Password sendiri diubah',
+            'settings_updated' => 'Pengaturan diubah',
+            'modifier_group_created' => 'Kelompok pilihan baru',
+            'modifier_group_updated' => 'Kelompok pilihan diubah',
+            'modifier_group_deleted' => 'Kelompok pilihan dihapus',
+            'modifier_option_created' => 'Pilihan tambahan baru',
+            'modifier_option_updated' => 'Pilihan tambahan diubah',
+            'modifier_option_deleted' => 'Pilihan tambahan dihapus',
+            'modifier_effect_created' => 'Aturan bahan baru',
+            'modifier_effect_deleted' => 'Aturan bahan dihapus',
             'storage_settings_updated' => 'Batas storage diubah',
             'storage_autoclean_run' => 'Auto-clean dijalankan',
-            'reservation_created' => 'Reservasi baru',
-            'reservation_updated' => 'Reservasi diubah',
-            'reservation_deleted' => 'Reservasi dihapus',
         ];
 
         $actionOptions = $actions
             ->mapWithKeys(fn ($action) => [$action => $labels[$action] ?? ucwords(str_replace('_', ' ', $action))]);
 
-        $users = User::orderBy('name')->get();
+        $users = User::query()
+            ->when(! $request->user()->isSuperAdmin(), fn ($q) => $q->where('role', '!=', 'super_admin'))
+            ->orderBy('name')
+            ->get();
 
         return view('activity.index', compact('logs', 'actions', 'actionOptions', 'users', 'filters'));
     }

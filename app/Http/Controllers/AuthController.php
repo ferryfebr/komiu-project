@@ -18,13 +18,13 @@ class AuthController extends Controller
     {
         $user = $request->user();
 
-        return redirect()->route($user->isOwner() ? 'dashboard' : 'pos.index');
+        return redirect()->route($user->hasPermission('reports.view') ? 'dashboard' : 'pos.index');
     }
 
     public function showLogin(): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route(Auth::user()->isOwner() ? 'dashboard' : 'pos.index');
+            return redirect()->route(Auth::user()->hasPermission('reports.view') ? 'dashboard' : 'pos.index');
         }
 
         return view('auth.login');
@@ -62,7 +62,7 @@ class AuthController extends Controller
         $user->forceFill(['last_login_at' => now()])->save();
         ActivityLogger::log('login', 'Masuk sebagai '.$user->name, $user, [], $user);
 
-        return redirect()->intended(route($user->isOwner() ? 'dashboard' : 'pos.index'));
+        return redirect()->intended(route($user->hasPermission('reports.view') ? 'dashboard' : 'pos.index'));
     }
 
     public function logout(Request $request): RedirectResponse

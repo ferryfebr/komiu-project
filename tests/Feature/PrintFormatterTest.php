@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\Printer;
+use App\Models\Setting;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\PrintFormatter;
@@ -27,6 +28,9 @@ class PrintFormatterTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        Setting::put('outlet_name', 'Komiu Project');
+        Setting::put('receipt_footer', 'Terima kasih');
 
         $this->cashier = Printer::create(['name' => 'Kasir', 'station' => 'cashier', 'ip' => '10.0.0.1', 'chars_per_line' => 32]);
         $this->kitchen = Printer::create(['name' => 'Dapur', 'station' => 'kitchen', 'ip' => '10.0.0.2', 'chars_per_line' => 32]);
@@ -49,7 +53,7 @@ class PrintFormatterTest extends TestCase
                 'name' => 'Ayam',
                 'price' => 123456,
             ])->id,
-            'name_snapshot' => 'Ayam Goreng Nara Spesial Sambal Matah Extra Pedas Dengan Nasi Tambah Dan Lalapan Lengkap',
+            'name_snapshot' => 'Ayam Goreng Spesial Sambal Matah Extra Pedas Dengan Nasi Tambah Dan Lalapan Lengkap',
             'unit_price' => 123456,
             'qty' => 1,
             'note' => 'tanpa pedas',
@@ -72,8 +76,10 @@ class PrintFormatterTest extends TestCase
             $this->order->payments,
         ));
 
-        $this->assertStringContainsString('Lalapan Lengkap', $raw);
-        $this->assertStringContainsString('Spesial Sambal', $raw);
+        $this->assertStringContainsString('Ayam Goreng Spesial', $raw);
+        $this->assertStringContainsString('Sambal Matah', $raw);
+        $this->assertStringContainsString('Lalapan', $raw);
+        $this->assertStringContainsString('Lengkap', $raw);
         $this->assertStringContainsString('TOTAL', $raw);
         $this->assertStringContainsString('Tunai', $raw);
         $this->assertStringContainsString('Kembali', $raw);
@@ -81,8 +87,10 @@ class PrintFormatterTest extends TestCase
         $this->assertMatchesRegularExpression('/Kembali\s+26\.544/', $raw);
         $this->assertStringContainsString('Kasir: Kasir', $raw);
         $this->assertStringContainsString('Meja        : 12', $raw);
-        $this->assertStringContainsString('@narafitnessresto', $raw);
+        $this->assertStringContainsString('KOMIU PROJECT', $raw);
+        $this->assertStringContainsString('Terima kasih', $raw);
         $this->assertStringContainsString('created by MasakSeni', $raw);
+        $this->assertStringNotContainsString('@narafitnessresto', $raw);
     }
 
     public function test_tiket_dapur_tanpa_harga_dan_huruf_besar(): void
@@ -94,7 +102,7 @@ class PrintFormatterTest extends TestCase
 
         $this->assertStringContainsString('DAPUR', $raw);
         $this->assertStringContainsString('AYAM GORENG', $raw);
-        $this->assertStringContainsString('NARA', $raw);
+        $this->assertStringContainsString('SPESIAL', $raw);
         $this->assertStringContainsString('>> TANPA PEDAS', $raw);
         $this->assertStringNotContainsString('123.456', $raw);
         $this->assertStringNotContainsString('Batch', $raw);
@@ -163,11 +171,11 @@ class PrintFormatterTest extends TestCase
 
         $lines = array_values(array_filter(
             preg_split('/\r\n|\r|\n/', $raw),
-            fn ($line) => str_contains($line, 'Ayam') || str_contains($line, 'Spesial')
+            fn ($line) => str_contains($line, 'Ayam') || str_contains($line, 'Spesial') || str_contains($line, 'Sambal')
         ));
 
         $this->assertNotEmpty($lines);
-        $this->assertStringContainsString('Ayam Goreng Nara', $lines[0]);
-        $this->assertStringContainsString('Spesial', $lines[1] ?? '');
+        $this->assertStringContainsString('Ayam Goreng Spesial', $lines[0]);
+        $this->assertStringContainsString('Sambal', $lines[1] ?? '');
     }
 }

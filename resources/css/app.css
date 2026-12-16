@@ -10,15 +10,15 @@
     --font-display: 'Playfair Display', Georgia, serif;
 
     --color-paper: #ffffff;
-    --color-ivory: #faf7f2;
-    --color-sand: #f1e9df;
-    --color-line: #e3d8ca;
-    --color-espresso: #3b2a20;
-    --color-ink-soft: #7a6a5e;
-    --color-walnut: #5a3e2b;
-    --color-walnut-dark: #47301f;
-    --color-caramel: #b07b4f;
-    --color-gold-soft: #e4cba6;
+    --color-ivory: #f7f3fb;
+    --color-sand: #ece5f6;
+    --color-line: #d8cdea;
+    --color-espresso: #2a1245;
+    --color-ink-soft: #6b5b7a;
+    --color-walnut: #5b21b6;
+    --color-walnut-dark: #4c1d95;
+    --color-caramel: #8b5cf6;
+    --color-gold-soft: #ddd6fe;
     --color-danger: #a63a2e;
     --color-danger-bg: #f8e9e6;
     --color-success: #3f6b45;
@@ -42,7 +42,7 @@
     }
 
     ::selection {
-        background: #e4cba6;
+        background: #ddd6fe;
     }
 
     input[type='checkbox'],
@@ -166,7 +166,7 @@
             max-height: 85vh;
             border-top: 2px solid var(--color-walnut);
             border-radius: 16px 16px 0 0;
-            box-shadow: 0 -8px 24px rgba(59, 42, 32, 0.25);
+            box-shadow: 0 -8px 24px rgba(42, 18, 69, 0.25);
             transform: translateY(calc(100% - 60px));
             transition: transform 0.3s ease;
             overflow: hidden;

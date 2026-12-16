@@ -28,7 +28,7 @@ class QrisImageTest extends TestCase
     public function test_owner_mengunggah_qris_dan_gambar_tampil_di_pembayaran(): void
     {
         $this->actingAs($this->owner)
-            ->post(route('storage.qris'), [
+            ->post(route('settings.qris'), [
                 'qris_image' => UploadedFile::fake()->image('qris.png', 400, 400),
             ])
             ->assertRedirect()
@@ -40,7 +40,7 @@ class QrisImageTest extends TestCase
         Storage::disk('public')->assertExists($path);
         $this->assertNotNull(Setting::qrisImageUrl());
 
-        $this->actingAs($this->owner)->get(route('storage.index'))->assertOk()->assertSee('Gambar QRIS');
+        $this->actingAs($this->owner)->get(route('settings.index'))->assertOk()->assertSee('Gambar QRIS');
         Shift::create(['user_id' => $this->owner->id, 'opening_cash' => 100000, 'opened_at' => now()]);
         $this->actingAs($this->owner)->get(route('pos.index'))->assertOk()->assertSee('qris-section', false);
         $this->actingAs($this->owner)->get(route('orders.index'))->assertOk()->assertSee('order-qris-section', false);
@@ -53,7 +53,7 @@ class QrisImageTest extends TestCase
         Setting::put('qris_image', 'qris/lama.png');
 
         $this->actingAs($this->owner)
-            ->post(route('storage.qris'), [
+            ->post(route('settings.qris'), [
                 'qris_image' => UploadedFile::fake()->image('baru.png', 400, 400),
             ])
             ->assertRedirect()
@@ -69,7 +69,7 @@ class QrisImageTest extends TestCase
     public function test_upload_qris_harus_berupa_gambar(): void
     {
         $this->actingAs($this->owner)
-            ->post(route('storage.qris'), [
+            ->post(route('settings.qris'), [
                 'qris_image' => UploadedFile::fake()->create('qris.txt', 10, 'text/plain'),
             ])
             ->assertSessionHasErrors('qris_image');
@@ -93,7 +93,7 @@ class QrisImageTest extends TestCase
         Setting::put('qris_image', 'qris/lama.png');
 
         $this->actingAs($this->owner)
-            ->delete(route('storage.qris.destroy'))
+            ->delete(route('settings.qris.destroy'))
             ->assertRedirect()
             ->assertSessionHas('success');
 
@@ -106,7 +106,7 @@ class QrisImageTest extends TestCase
         $kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'password123', 'role' => 'kasir']);
 
         $this->actingAs($kasir)
-            ->post(route('storage.qris'), [
+            ->post(route('settings.qris'), [
                 'qris_image' => UploadedFile::fake()->image('qris.png', 400, 400),
             ])
             ->assertForbidden();

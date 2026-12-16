@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Printer - Nara POS')
+@section('title', 'Printer - Komiu Project')
 
 @section('content')
     <div>

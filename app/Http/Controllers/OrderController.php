@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Printer;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\OrderEditService;
 use App\Services\OrderService;
@@ -28,7 +29,7 @@ class OrderController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        $base = Order::query()->when($user->isKasir(), fn ($q) => $q->where('cashier_id', $user->id));
+        $base = Order::query()->when(! $user->hasPermission('orders.view_all'), fn ($q) => $q->where('cashier_id', $user->id));
 
         $open = (clone $base)->where('status', 'open')
             ->with(['items', 'printJobs', 'cashier'])
@@ -44,8 +45,9 @@ class OrderController extends Controller
         $failedJobs = (clone $base)->whereHas('printJobs', fn ($q) => $q->where('status', 'failed'))->count();
 
         $outlet = [
+            'name' => Setting::get('outlet_name', 'Komiu Project'),
             'address' => Setting::get('outlet_address', ''),
-            'footer' => Setting::get('receipt_footer', 'Terima kasih'),
+            'footer' => Setting::get('receipt_footer', ''),
             'width' => max(32, (int) (Printer::cashier()?->chars_per_line ?: 48)),
         ];
 
@@ -57,7 +59,7 @@ class OrderController extends Controller
     public function completed(Request $request): View
     {
         $filters = $this->completedFilters($request);
-        $query = $this->completedQuery($filters);
+        $query = $this->completedQuery($filters, $request->user());
 
         $orders = (clone $query)
             ->with(['cashier', 'items', 'payments', 'refunds', 'shift'])
@@ -85,7 +87,7 @@ class OrderController extends Controller
     {
         try {
             $filters = $this->completedFilters($request);
-            $orders = $this->completedQuery($filters)
+            $orders = $this->completedQuery($filters, $request->user())
                 ->with(['cashier', 'payments'])
                 ->withSum('items', 'qty')
                 ->latest('opened_at')
@@ -268,9 +270,10 @@ class OrderController extends Controller
         }
     }
 
-    private function completedQuery(array $filters)
+    private function completedQuery(array $filters, ?User $user = null)
     {
         return Order::query()
+            ->when($user && ! $user->hasPermission('orders.view_all'), fn ($q) => $q->where('cashier_id', $user->id))
             ->whereBetween('opened_at', [
                 Carbon::parse($filters['from'])->startOfDay(),
                 Carbon::parse($filters['to'])->endOfDay(),
@@ -285,7 +288,7 @@ class OrderController extends Controller
     private function authorizeOrder(Request $request, Order $order): void
     {
         $user = $request->user();
-        if ($user->isKasir() && (int) $order->cashier_id !== (int) $user->id) {
+        if (! $user->hasPermission('orders.view_all') && (int) $order->cashier_id !== (int) $user->id) {
             abort(403, 'Anda hanya bisa mengakses order milik sendiri.');
         }
     }

@@ -260,7 +260,7 @@
     "src": "node_modules/@fontsource/playfair-display/files/playfair-display-vietnamese-600-normal.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-DNhESdpH.css",
+    "file": "assets/app-BaHQyr-k.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -269,7 +269,7 @@
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-Cr0vOMYU.js",
+    "file": "assets/app-g5Tgqc1k.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -347,18 +347,24 @@
     ]
   },
   "resources/js/menu.js": {
-    "file": "assets/menu-DoWwYIxe.js",
+    "file": "assets/menu-C_9P8-p2.js",
     "name": "menu",
     "src": "resources/js/menu.js",
     "isEntry": true
   },
   "resources/js/pos.js": {
-    "file": "assets/pos-C87abHTf.js",
+    "file": "assets/pos-ColbKRQc.js",
     "name": "pos",
     "src": "resources/js/pos.js",
     "isEntry": true,
     "imports": [
       "_print-flow-CVWuYYHl.js"
     ]
+  },
+  "resources/js/recipe.js": {
+    "file": "assets/recipe-D6asY4RZ.js",
+    "name": "recipe",
+    "src": "resources/js/recipe.js",
+    "isEntry": true
   }
 }

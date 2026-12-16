@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'Masuk - Nara POS')</title>
+    <link rel="icon" href="{{ asset('komiu-logo.png') }}">
+    <title>@yield('title', 'Masuk - Komiu Project')</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="flex min-h-full items-center justify-center bg-ivory px-4 py-10">

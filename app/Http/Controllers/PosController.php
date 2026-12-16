@@ -35,7 +35,11 @@ class PosController extends Controller
 
         $categories = Category::query()
             ->where('is_active', true)
-            ->with(['menuItems' => fn ($q) => $q->orderBy('sort_order')->orderBy('name'), 'menuItems.variants'])
+            ->with([
+                'menuItems' => fn ($q) => $q->orderBy('sort_order')->orderBy('name'),
+                'menuItems.variants',
+                'menuItems.modifierGroupLinks.group.options',
+            ])
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
@@ -48,7 +52,6 @@ class PosController extends Controller
                 'id' => $item->id,
                 'name' => $item->name,
                 'price' => $item->price,
-                'price_tanpa_nasi' => $item->price_tanpa_nasi,
                 'available' => ! $item->isSoldOut(),
                 'sold_out_reason' => ! $item->is_available ? 'Habis' : ($item->track_stock && $item->stock_qty <= 0 ? 'Stok habis' : null),
                 'stock' => $item->track_stock ? $item->stock_qty : null,
@@ -58,15 +61,39 @@ class PosController extends Controller
                     'price' => $v->price,
                     'available' => $v->is_available,
                 ])->values(),
+                'modifier_groups' => $item->modifierGroupLinks
+                    ->filter(fn ($link) => $link->group && $link->group->is_active)
+                    ->sortBy('sort_order')
+                    ->values()
+                    ->map(fn ($link) => [
+                        'id' => $link->group->id,
+                        'name' => $link->group->name,
+                        'selection' => $link->group->selection,
+                        'is_required' => $link->group->is_required,
+                        'max_select' => $link->group->max_select,
+                        'sort_order' => $link->sort_order,
+                        'variant_ids' => array_map('intval', $link->variant_ids ?? []),
+                        'options' => $link->group->options
+                            ->where('is_active', true)
+                            ->values()
+                            ->map(fn ($option) => [
+                                'id' => $option->id,
+                                'name' => $option->name,
+                                'short_label' => $option->short_label,
+                                'price_delta' => (int) $option->price_delta,
+                                'is_default' => (bool) $option->is_default,
+                                'sort_order' => (int) $option->sort_order,
+                            ])->values(),
+                    ])->values(),
             ])->values(),
         ])->values();
 
         $shift = $request->user()->activeShift();
 
         $outlet = [
-            'name' => Setting::get('outlet_name', 'NARA RESTO'),
+            'name' => Setting::get('outlet_name', 'Komiu Project'),
             'address' => Setting::get('outlet_address', ''),
-            'footer' => Setting::get('receipt_footer', 'Terima kasih'),
+            'footer' => Setting::get('receipt_footer', ''),
             'width' => max(32, (int) (Printer::cashier()?->chars_per_line ?: 48)),
             'kitchen_width' => max(32, (int) ((Printer::kitchen() ?? Printer::cashier())?->chars_per_line ?: 48)),
             'cashier' => $request->user()->name,
@@ -125,7 +152,8 @@ class PosController extends Controller
             'items.*.variant_id' => ['nullable', 'integer', 'exists:menu_item_variants,id'],
             'items.*.qty' => ['required', 'integer', 'min:1', 'max:99'],
             'items.*.note' => ['nullable', 'string', 'max:120'],
-            'items.*.portion' => ['nullable', 'in:tanpa_nasi'],
+            'items.*.option_ids' => ['nullable', 'array'],
+            'items.*.option_ids.*' => ['integer', 'exists:modifier_options,id'],
             'pay' => ['sometimes', 'boolean'],
             'method' => ['nullable', 'in:cash,qris,card,transfer'],
             'cash_received' => ['nullable', 'integer', 'min:0'],
@@ -181,7 +209,7 @@ class PosController extends Controller
     private function authorizeOrder(Request $request, Order $order): void
     {
         $user = $request->user();
-        if ($user->isKasir() && (int) $order->cashier_id !== (int) $user->id) {
+        if (! $user->hasPermission('orders.view_all') && (int) $order->cashier_id !== (int) $user->id) {
             abort(403, 'Anda hanya bisa mengakses order milik sendiri.');
         }
     }
@@ -201,7 +229,8 @@ class PosController extends Controller
             'items.*.variant_id' => ['nullable', 'integer', 'exists:menu_item_variants,id'],
             'items.*.qty' => ['required', 'integer', 'min:0', 'max:99'],
             'items.*.note' => ['nullable', 'string', 'max:120'],
-            'items.*.portion' => ['nullable', 'in:tanpa_nasi'],
+            'items.*.option_ids' => ['nullable', 'array'],
+            'items.*.option_ids.*' => ['integer', 'exists:modifier_options,id'],
             'pay' => ['sometimes', 'boolean'],
             'method' => ['nullable', 'in:cash,qris,card,transfer'],
             'cash_received' => ['nullable', 'integer', 'min:0'],
@@ -244,7 +273,7 @@ class PosController extends Controller
      */
     private function orderData(Order $order): array
     {
-        $order->loadMissing('items');
+        $order->loadMissing('items.modifiers');
 
         return [
             'id' => $order->id,
@@ -265,7 +294,14 @@ class PosController extends Controller
                 'price' => (int) $item->unit_price,
                 'qty' => (int) $item->qty,
                 'note' => $item->note,
-                'portion' => $item->portion,
+                'option_ids' => $item->modifiers->pluck('option_id')->filter()->map(fn ($id) => (int) $id)->values()->all(),
+                'modifiers' => $item->modifiers->map(fn ($modifier) => [
+                    'option_id' => $modifier->option_id !== null ? (int) $modifier->option_id : null,
+                    'group_name' => $modifier->group_name,
+                    'option_name' => $modifier->option_name,
+                    'short_label' => $modifier->short_label,
+                    'price_delta' => (int) $modifier->price_delta,
+                ])->values()->all(),
                 'existing' => true,
             ])->all(),
         ];

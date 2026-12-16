@@ -22,6 +22,8 @@ class PosOrderTest extends TestCase
 
     private User $kasirLain;
 
+    private User $superAdmin;
+
     private MenuItem $food;
 
     private MenuItem $drink;
@@ -42,6 +44,7 @@ class PosOrderTest extends TestCase
         $this->owner = User::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'role' => 'owner']);
         $this->kasir = User::create(['name' => 'Kasir A', 'username' => 'kasira', 'password' => 'password123', 'role' => 'kasir']);
         $this->kasirLain = User::create(['name' => 'Kasir B', 'username' => 'kasirb', 'password' => 'password123', 'role' => 'kasir']);
+        $this->superAdmin = User::create(['name' => 'Super Admin', 'username' => 'superadmin', 'password' => 'password123', 'role' => 'super_admin']);
 
         foreach ([$this->owner, $this->kasir, $this->kasirLain] as $user) {
             Shift::create(['user_id' => $user->id, 'opening_cash' => 100000, 'opened_at' => now()]);
@@ -312,7 +315,7 @@ class PosOrderTest extends TestCase
         $this->assertNull($response->json('printbridge'));
     }
 
-    public function test_kasir_melihat_semua_pesanan_selesai_termasuk_kasir_lain(): void
+    public function test_kasir_hanya_melihat_pesanan_selesai_miliknya(): void
     {
         $this->actingAs($this->kasir)->postJson('/pos/order', [
             'idempotency_key' => 'key-shared-1',
@@ -342,8 +345,9 @@ class PosOrderTest extends TestCase
             ->get('/orders/completed')
             ->assertOk()
             ->assertSee($first->order_no)
-            ->assertSee($second->order_no)
-            ->assertSee('Rp36.000');
+            ->assertDontSee('Siti')
+            ->assertDontSee('Rp8.000')
+            ->assertSee('Rp28.000');
     }
 
     public function test_reset_lalu_transaksi_baru_tetap_menambah_omset_tanpa_hitung_ganda(): void
@@ -362,7 +366,7 @@ class PosOrderTest extends TestCase
         $first = Order::firstOrFail();
         $firstNo = $first->order_no;
 
-        $this->actingAs($this->owner)->post(route('storage.run'))->assertRedirect();
+        $this->actingAs($this->superAdmin)->post(route('storage.run'))->assertRedirect();
 
         $this->assertDatabaseMissing('orders', ['id' => $first->id]);
         $this->assertDatabaseMissing('payments', ['order_id' => $first->id]);

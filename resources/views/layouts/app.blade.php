@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'Nara POS')</title>
+    <link rel="icon" href="{{ asset('komiu-logo.png') }}">
+    <title>@yield('title', 'Komiu Project')</title>
     @auth
         @if (! config('printing.bridge.enabled'))
             <script>
@@ -20,42 +21,41 @@
 <body class="min-h-full bg-paper">
     @php
         $user = auth()->user();
-        $ownerNav = [
-            ['route' => 'activity.index', 'label' => 'Log aktivitas', 'icon' => 'activity'],
-            ['route' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'dashboard'],
-            ['route' => 'pos.index', 'label' => 'Kasir', 'icon' => 'pos'],
-            ['route' => 'orders.index', 'label' => 'Pesanan', 'icon' => 'orders'],
-            ['route' => 'orders.completed', 'label' => 'Pesanan selesai', 'icon' => 'check'],
-            ['route' => 'reservations.index', 'label' => 'Reservasi', 'icon' => 'calendar'],
-            ['route' => 'menu.index', 'label' => 'Menu', 'icon' => 'menu'],
-            ['route' => 'printers.index', 'label' => 'Printer', 'icon' => 'printer'],
-            ['route' => 'cashiers.index', 'label' => 'Manajemen akun', 'icon' => 'user'],
-            ['route' => 'storage.index', 'label' => 'Storage', 'icon' => 'activity'],
-            ['route' => 'shift.index', 'label' => 'Shift', 'icon' => 'shift'],
+        $navItems = [
+            ['route' => 'activity.index', 'label' => 'Log aktivitas', 'icon' => 'activity', 'permissions' => ['activity.view']],
+            ['route' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'dashboard', 'permissions' => []],
+            ['route' => 'pos.index', 'label' => 'Kasir', 'icon' => 'pos', 'permissions' => ['pos.use']],
+            ['route' => 'orders.index', 'label' => 'Pesanan', 'icon' => 'orders', 'permissions' => ['pos.use']],
+            ['route' => 'orders.completed', 'label' => 'Pesanan selesai', 'icon' => 'check', 'permissions' => ['pos.use']],
+            ['route' => 'shift.index', 'label' => 'Shift', 'icon' => 'shift', 'permissions' => ['shift.manage_own']],
+            ['route' => 'menu.index', 'label' => 'Menu', 'icon' => 'menu', 'permissions' => ['menu.manage']],
+            ['route' => 'ingredients.index', 'label' => 'Bahan', 'icon' => 'ingredient', 'permissions' => ['ingredient.manage']],
+            ['route' => 'stock.index', 'label' => 'Stok', 'icon' => 'stock', 'permissions' => ['stock.opname', 'stock.waste']],
+            ['route' => 'modifiers.index', 'label' => 'Pilihan Tambahan', 'icon' => 'modifier', 'permissions' => ['modifier.manage']],
+            ['route' => 'hpp.index', 'label' => 'HPP & margin', 'icon' => 'hpp', 'permissions' => ['hpp.view']],
+            ['route' => 'printers.index', 'label' => 'Printer', 'icon' => 'printer', 'permissions' => ['printers.manage']],
+            ['route' => 'cashiers.index', 'label' => 'Manajemen akun', 'icon' => 'user', 'permissions' => ['users.manage_staff', 'users.manage_owner']],
+            ['route' => 'settings.index', 'label' => 'Pengaturan', 'icon' => 'settings', 'permissions' => ['settings.manage']],
+            ['route' => 'storage.index', 'label' => 'Storage', 'icon' => 'activity', 'permissions' => ['system.storage']],
         ];
-        $kasirNav = [
-            ['route' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'dashboard'],
-            ['route' => 'pos.index', 'label' => 'Kasir', 'icon' => 'pos'],
-            ['route' => 'orders.index', 'label' => 'Pesanan', 'icon' => 'orders'],
-            ['route' => 'orders.completed', 'label' => 'Pesanan selesai', 'icon' => 'check'],
-            ['route' => 'reservations.index', 'label' => 'Reservasi', 'icon' => 'calendar'],
-            ['route' => 'shift.index', 'label' => 'Shift', 'icon' => 'shift'],
-        ];
-        $nav = $user->isOwner() ? $ownerNav : $kasirNav;
+        $nav = array_values(array_filter(
+            $navItems,
+            fn ($item) => $item['permissions'] === [] || $user->hasAnyPermission($item['permissions'])
+        ));
         $hasActiveShift = (bool) $user->activeShift();
         $failedPrint = \App\Models\PrintJob::where('status', 'failed')->count();
-        $storageStats = $user->isOwner()
+        $storageStats = $user->hasPermission('system.storage')
             ? \Illuminate\Support\Facades\Cache::remember('storage_stats', 60, fn () => app(\App\Services\StorageGuard::class)->stats())
             : null;
     @endphp
 
     <div class="flex min-h-screen">
         <aside class="hidden w-64 shrink-0 flex-col bg-espresso px-4 py-6 md:flex">
-            <a href="{{ route('dashboard') }}" class="flex justify-center px-2" aria-label="Nara POS">
-                <img src="{{ asset('logo.png') }}" alt="Nara POS" class="h-auto w-[120px] max-w-full object-contain" />
+            <a href="{{ route('dashboard') }}" class="flex justify-center px-2" aria-label="Komiu Project">
+                <img src="{{ asset('komiu-logo.png') }}" alt="Komiu Project" class="h-auto w-[140px] max-w-full object-contain" />
             </a>
 
-            @if ($user->isOwner() && $storageStats)
+            @if ($storageStats)
                 @php
                     $logPct = min(100, (int) round($storageStats['activity_logs'] / max(1, $storageStats['activity_limit']) * 100));
                     $orderPct = min(100, (int) round($storageStats['orders'] / max(1, $storageStats['order_limit']) * 100));
@@ -106,7 +106,7 @@
                 @endforeach
             </nav>
 
-            <p class="mt-4 px-3 text-[11px] text-sand/40">Nara POS v1 - demo</p>
+            <p class="mt-4 px-3 text-[11px] text-sand/40">Komiu Project v1</p>
         </aside>
 
         <div class="flex min-w-0 flex-1 flex-col">
@@ -115,7 +115,7 @@
                 <div class="flex items-center gap-3">
                     <div class="text-right">
                         <p class="text-sm font-semibold text-espresso">{{ $user->name }}</p>
-                        <p class="text-[12px] text-ink-soft">{{ $user->isOwner() ? 'Owner' : 'Kasir' }}</p>
+                        <p class="text-[12px] text-ink-soft">{{ $user->role?->label() ?? '-' }}</p>
                     </div>
                     <span class="flex h-10 w-10 items-center justify-center rounded-full bg-gold-soft text-sm font-semibold text-espresso">
                         {{ strtoupper(substr($user->name, 0, 1)) }}
@@ -131,8 +131,8 @@
 
             <header class="border-b border-walnut-dark bg-espresso py-1 pl-0 pr-3 md:hidden">
                 <div class="flex items-center justify-between gap-2">
-                    <a href="{{ route('dashboard') }}" class="flex h-10 min-w-0 flex-1 items-center justify-start" aria-label="Nara POS">
-                        <img src="{{ asset('logo-mobile.png') }}" alt="Nara POS" class="h-[25px] w-auto max-w-none object-contain" />
+                    <a href="{{ route('dashboard') }}" class="flex h-10 min-w-0 flex-1 items-center justify-start" aria-label="Komiu Project">
+                        <img src="{{ asset('komiu-logo.png') }}" alt="Komiu Project" class="h-[28px] w-auto max-w-none object-contain" />
                     </a>
                     <form method="POST" action="{{ route('logout') }}" class="shrink-0">
                         @csrf
@@ -211,7 +211,7 @@
             </div>
             <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-dashed border-line bg-white px-3 py-4">
                 <div class="mx-auto w-full max-w-[320px]">
-                    <img id="print-preview-logo" src="{{ asset('logobw.png') }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain grayscale" />
+                    <img id="print-preview-logo" src="{{ asset('komiu-logo-print.png') }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain" />
                     <pre id="print-preview-body" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-espresso"></pre>
                     <div id="print-preview-cut" class="mt-2 flex items-center gap-2 text-[10px] text-ink-soft/70">
                         <span class="h-px flex-1 border-t border-dashed border-line"></span>

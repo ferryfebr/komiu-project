@@ -1,6 +1,6 @@
 # DESIGN.md
 
-Panduan desain UI/UX untuk POS Resto. Dokumen ini mengikat: bagian UI yang menyimpang (warna acak, spacing tidak konsisten, tombol tidak jelas fungsinya) adalah bug desain, bukan variasi yang sah. Baca sebelum membangun atau mengubah tampilan apa pun.
+Panduan desain UI/UX untuk POS coffee shop Komiu Project. Dokumen ini mengikat: bagian UI yang menyimpang (warna acak, spacing tidak konsisten, tombol tidak jelas fungsinya) adalah bug desain, bukan variasi yang sah. Baca sebelum membangun atau mengubah tampilan apa pun.
 
 ---
 
@@ -8,7 +8,7 @@ Panduan desain UI/UX untuk POS Resto. Dokumen ini mengikat: bagian UI yang menyi
 
 Sistem dipakai di tengah jam ramai: kasir melayani antrean pelanggan sambil memegang struk, owner mengecek angka sambil berjalan. **Kejelasan mengalahkan keindahan**, tetapi tampilan tetap harus terasa tenang dan berkelas.
 
-Identitas visual: **putih hangat dan coklat**, seperti kertas menu, kayu, dan kopi. Putih mendominasi (sekitar 80% permukaan) supaya nyaman dilihat berjam-jam; coklat dipakai untuk struktur, teks, dan aksi utama; aksen karamel dipakai sangat hemat.
+Identitas visual: **putih dan ungu tua**, bersih, tenang, dan kontrasnya jelas. Putih mendominasi (sekitar 80% permukaan) supaya nyaman dilihat berjam-jam; coklat dipakai untuk struktur, teks, dan aksi utama; aksen karamel dipakai sangat hemat.
 
 Aturan keras:
 
@@ -23,15 +23,15 @@ Aturan keras:
 | Token | Hex | Peran |
 |---|---|---|
 | `paper` | `#FFFFFF` | Latar utama |
-| `ivory` | `#FAF7F2` | Latar sekunder (panel, header tabel, area sidebar kanan POS) |
-| `sand` | `#F1E9DF` | Latar tekan/hover halus, chip netral |
-| `line` | `#E3D8CA` | Border dan garis pembatas 1px |
-| `espresso` | `#3B2A20` | Teks utama, judul, sidebar gelap |
-| `ink-soft` | `#7A6A5E` | Teks sekunder, label, placeholder (kontras 5,2:1 di atas putih) |
-| `walnut` | `#5A3E2B` | **Warna primer**: tombol utama, tab aktif, link |
-| `walnut-dark` | `#47301F` | Hover/pressed tombol primer |
-| `caramel` | `#B07B4F` | Aksen non-teks: garis aktif, fokus ring, titik grafik |
-| `gold-soft` | `#E4CBA6` | Sorotan lembut (item dalam keranjang, baris terpilih) |
+| `ivory` | `#F7F3FB` | Latar sekunder (panel, header tabel, area sidebar kanan POS) |
+| `sand` | `#ECE5F6` | Latar tekan/hover halus, chip netral |
+| `line` | `#D8CDEA` | Border dan garis pembatas 1px |
+| `espresso` | `#2A1245` | Teks utama, judul, sidebar gelap |
+| `ink-soft` | `#6B5B7A` | Teks sekunder, label, placeholder |
+| `walnut` | `#5B21B6` | **Warna primer**: tombol utama, tab aktif, link |
+| `walnut-dark` | `#4C1D95` | Hover/pressed tombol primer |
+| `caramel` | `#8B5CF6` | Aksen non-teks: garis aktif, fokus ring, titik grafik |
+| `gold-soft` | `#DDD6FE` | Sorotan lembut (item dalam keranjang, baris terpilih) |
 
 **Warna semantik** (hanya untuk status, badge, dan teks peringatan; tidak untuk dekorasi):
 
@@ -69,14 +69,14 @@ export default {
     extend: {
       colors: {
         paper: "#FFFFFF",
-        ivory: "#FAF7F2",
-        sand: "#F1E9DF",
-        line: "#E3D8CA",
-        espresso: "#3B2A20",
-        "ink-soft": "#7A6A5E",
-        walnut: { DEFAULT: "#5A3E2B", dark: "#47301F" },
-        caramel: "#B07B4F",
-        "gold-soft": "#E4CBA6",
+        ivory: "#F7F3FB",
+        sand: "#ECE5F6",
+        line: "#D8CDEA",
+        espresso: "#2A1245",
+        "ink-soft": "#6B5B7A",
+        walnut: { DEFAULT: "#5B21B6", dark: "#4C1D95" },
+        caramel: "#8B5CF6",
+        "gold-soft": "#DDD6FE",
         danger: { DEFAULT: "#A63A2E", bg: "#F8E9E6" },
         success: { DEFAULT: "#3F6B45", bg: "#E9F1EA" },
         warning: { DEFAULT: "#9A6B12", bg: "#F7EDD6" },
@@ -251,7 +251,7 @@ Printer thermal 80mm, Font A, **48 karakter per baris**. Hitam-putih saja, tanpa
 
 ```
 ================================================
-                 NAMA RESTO
+                KOMIU PROJECT
             Alamat singkat outlet
 ================================================
 No    : A-20261118-007            Kasir: Sinta

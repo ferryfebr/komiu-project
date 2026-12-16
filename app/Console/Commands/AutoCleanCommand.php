@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class AutoCleanCommand extends Command
 {
-    protected $signature = 'nara:autoclean';
+    protected $signature = 'komiu:autoclean';
 
     protected $description = 'Memangkas data lama (log aktivitas & transaksi final) sesuai batas retensi agar storage tidak penuh';
 

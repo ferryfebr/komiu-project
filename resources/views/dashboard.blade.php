@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Dashboard - Nara POS')
+@section('title', 'Dashboard - Komiu Project')
 
 @section('content')
     @php
@@ -33,8 +33,11 @@
         <div>
             <h1 class="font-display text-[28px] font-semibold text-espresso">Dashboard</h1>
             <p class="mt-1 text-sm text-ink-soft">Ringkasan penjualan {{ $rangeLabel }}</p>
+            @if ($canViewHpp)
+                <a href="{{ route('hpp.index') }}" class="mt-1 inline-block text-sm font-medium text-walnut">Lihat HPP &amp; margin</a>
+            @endif
         </div>
-        @if (auth()->user()->isOwner())
+        @if ($canViewReports)
             <form method="GET" action="{{ route('dashboard') }}" class="flex flex-wrap items-center gap-2">
                 <div class="flex flex-wrap gap-1.5">
                     @foreach ($presets as $key => $label)
@@ -70,7 +73,7 @@
             <p class="text-[13px] font-medium text-ink-soft">{{ $status === 'paid' ? 'Omset Kotor' : 'Nilai' }} {{ $statusLabel }} {{ $filters['range'] === 'today' ? 'hari ini' : $rangeLabel }}</p>
             <p class="stat-value mt-2 text-[clamp(1.25rem,1.6vw,1.875rem)] leading-tight [overflow-wrap:anywhere]">Rp{{ number_format($revenue, 0, ',', '.') }}</p>
         </div>
-        @if (auth()->user()->isOwner())
+        @if ($canViewProfit)
             <div class="card min-w-0 p-5">
                 <p class="text-[13px] font-medium text-ink-soft">Omset Bersih (jual - HPP)</p>
                 <p class="stat-value mt-2 text-success text-[clamp(1.25rem,1.6vw,1.875rem)] leading-tight [overflow-wrap:anywhere]">Rp{{ number_format($netRevenue, 0, ',', '.') }}</p>
@@ -141,19 +144,19 @@
                 <svg viewBox="0 0 {{ $width }} {{ $height }}" class="h-56 w-full" role="img" aria-label="Grafik omset 7 hari">
                     @for ($g = 0; $g <= 3; $g++)
                         @php $gy = $padY + $g * (($height - $padY * 2) / 3); @endphp
-                        <line x1="{{ $padX }}" y1="{{ $gy }}" x2="{{ $width - $padX }}" y2="{{ $gy }}" stroke="#E3D8CA" stroke-width="1" />
-                        <text x="4" y="{{ $gy + 4 }}" font-size="10" fill="#7A6A5E">{{ number_format((int) round($maxSeries * (3 - $g) / 3 / 1000)).'k' }}</text>
+                        <line x1="{{ $padX }}" y1="{{ $gy }}" x2="{{ $width - $padX }}" y2="{{ $gy }}" stroke="#D8CDEA" stroke-width="1" />
+                        <text x="4" y="{{ $gy + 4 }}" font-size="10" fill="#6B5B7A">{{ number_format((int) round($maxSeries * (3 - $g) / 3 / 1000)).'k' }}</text>
                     @endfor
-                    <polyline points="{{ $polyline }}" fill="none" stroke="#5A3E2B" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+                    <polyline points="{{ $polyline }}" fill="none" stroke="#5B21B6" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
                     @foreach ($series as $i => $row)
                         @php
                             $x = $count > 1 ? $padX + $i * (($width - $padX * 2) / ($count - 1)) : $width / 2;
                             $y = $height - $padY - ($row['value'] / $maxSeries) * ($height - $padY * 2);
                             $showLabel = $count <= 7 || $i === 0 || $i === $count - 1 || $i % (int) ceil($count / 6) === 0;
                         @endphp
-                        <circle cx="{{ round($x, 1) }}" cy="{{ round($y, 1) }}" r="{{ $count > 14 ? 2.5 : 4 }}" fill="#B07B4F" stroke="#FFFFFF" stroke-width="1.5" />
+                        <circle cx="{{ round($x, 1) }}" cy="{{ round($y, 1) }}" r="{{ $count > 14 ? 2.5 : 4 }}" fill="#8B5CF6" stroke="#FFFFFF" stroke-width="1.5" />
                         @if ($showLabel)
-                            <text x="{{ round($x, 1) }}" y="{{ $height - 6 }}" text-anchor="middle" font-size="11" fill="#7A6A5E">{{ $row['date'] }}</text>
+                            <text x="{{ round($x, 1) }}" y="{{ $height - 6 }}" text-anchor="middle" font-size="11" fill="#6B5B7A">{{ $row['date'] }}</text>
                         @endif
                     @endforeach
                 </svg>
@@ -251,7 +254,7 @@
             <p class="mt-4 text-[13px] leading-relaxed text-ink-soft">
                 Job menunggu akan diambil print agent di toko. Bila gagal, banner peringatan muncul di seluruh layar sampai ditangani.
             </p>
-            @if (auth()->user()->isOwner())
+            @if ($canManagePrinters)
                 <a href="{{ route('printers.index') }}" class="btn btn-secondary mt-4 w-full">Buka panel printer</a>
             @endif
         </div>

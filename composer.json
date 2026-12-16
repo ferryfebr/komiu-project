@@ -1,9 +1,9 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "komiu/project",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Komiu Project - POS coffee shop.",
+    "keywords": ["laravel", "pos", "coffee-shop"],
     "license": "MIT",
     "require": {
         "php": "^8.2",

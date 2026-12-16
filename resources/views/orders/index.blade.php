@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Pesanan - Nara POS')
+@section('title', 'Pesanan - Komiu Project')
 
 @section('content')
     @php
@@ -92,6 +92,10 @@
                                 'name' => $item->name_snapshot,
                                 'price' => (int) $item->unit_price,
                                 'note' => $item->note,
+                                'modifiers' => $item->modifiers->map(fn ($modifier) => [
+                                    'short_label' => $modifier->short_label,
+                                    'price_delta' => (int) $modifier->price_delta,
+                                ])->values()->all(),
                             ])->values(),
                         ];
                     @endphp
@@ -212,7 +216,7 @@
                         <p class="mt-2 text-[12px] text-ink-soft">Pindai gambar QRIS untuk membayar.</p>
                     </div>
                 @else
-                    <p class="rounded-lg bg-ivory px-3 py-2 text-[13px] text-ink-soft">Gambar QRIS belum diatur. Unggah di halaman Storage.</p>
+                    <p class="rounded-lg bg-ivory px-3 py-2 text-[13px] text-ink-soft">Gambar QRIS belum diatur. Unggah di halaman Pengaturan.</p>
                 @endif
             </div>
 
@@ -237,7 +241,7 @@
 
             <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-dashed border-line bg-white px-3 py-4">
                 <div class="mx-auto w-full max-w-[320px]">
-                    <img id="order-receipt-logo" src="{{ asset('logobw.png') }}?v={{ filemtime(public_path('logobw.png')) }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain grayscale" />
+                    <img id="order-receipt-logo" src="{{ asset('komiu-logo-print.png') }}?v={{ filemtime(public_path('komiu-logo-print.png')) }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain" />
                     <pre id="order-receipt-preview" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-espresso"></pre>
                     <div class="mt-2 flex items-center gap-2 text-[10px] text-ink-soft/70">
                         <span class="h-px flex-1 border-t border-dashed border-line"></span>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Role;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
@@ -12,118 +13,147 @@ use Illuminate\View\View;
 
 class CashierController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        $cashiers = User::where('role', 'kasir')->orderBy('name')->get();
-        $owner = auth()->user();
+        $actor = $request->user();
+        $canManageOwners = $actor->hasPermission('users.manage_owner');
+        $roles = $this->managedRoles($actor);
 
-        return view('cashiers.index', compact('cashiers', 'owner'));
-    }
+        $accounts = User::whereIn('role', array_map(fn (Role $role) => $role->value, $roles))
+            ->orderBy('name')
+            ->get();
 
-    public function updateOwner(Request $request): RedirectResponse
-    {
-        $owner = $request->user();
-
-        abort_unless($owner->isOwner(), 403);
-
-        $data = $request->validate([
-            'username' => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('users', 'username')->ignore($owner->id)],
-            'password' => ['nullable', 'string', 'min:8', 'max:72'],
-        ], $this->messages());
-
-        $owner->username = $data['username'];
-
-        if (filled($data['password'] ?? null)) {
-            $owner->password = Hash::make($data['password']);
-        }
-
-        $owner->save();
-
-        ActivityLogger::log('owner_account_updated', 'Akun owner diperbarui', $owner);
-
-        return back()->with('success', 'Akun owner diperbarui.');
+        return view('cashiers.index', [
+            'accounts' => $accounts,
+            'self' => $actor,
+            'canManageOwners' => $canManageOwners,
+            'roles' => $roles,
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
+        $roles = $this->managedRoles($request->user());
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
             'username' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:users,username'],
             'password' => ['required', 'string', 'min:8', 'max:72'],
+            'role' => ['required', Rule::in(array_map(fn (Role $role) => $role->value, $roles))],
             'is_active' => ['sometimes', 'boolean'],
         ], $this->messages());
 
-        $cashier = User::create([
+        $account = User::create([
             'name' => $data['name'],
             'username' => $data['username'],
             'password' => Hash::make($data['password']),
-            'role' => 'kasir',
+            'role' => $data['role'],
             'is_active' => $request->boolean('is_active'),
         ]);
 
-        ActivityLogger::log('cashier_created', 'Akun kasir '.$cashier->name.' dibuat', $cashier);
+        ActivityLogger::log('account_created', 'Akun '.$account->name.' ('.$account->role->label().') dibuat', $account);
 
-        return back()->with('success', 'Akun kasir dibuat.');
+        return back()->with('success', 'Akun dibuat.');
     }
 
-    public function update(Request $request, User $cashier): RedirectResponse
+    public function update(Request $request, User $account): RedirectResponse
     {
-        $this->ensureKasir($cashier);
+        $actor = $request->user();
+        $this->ensureManageable($actor, $account);
+
+        $roles = $this->managedRoles($actor);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
-            'username' => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('users', 'username')->ignore($cashier->id)],
+            'username' => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('users', 'username')->ignore($account->id)],
             'password' => ['nullable', 'string', 'min:8', 'max:72'],
+            'role' => ['required', Rule::in(array_map(fn (Role $role) => $role->value, $roles))],
             'is_active' => ['sometimes', 'boolean'],
         ], $this->messages());
 
-        $cashier->name = $data['name'];
-        $cashier->username = $data['username'];
-        $cashier->is_active = $request->boolean('is_active');
+        $account->name = $data['name'];
+        $account->username = $data['username'];
+        $account->role = $data['role'];
+        $account->is_active = $request->boolean('is_active');
 
         if (filled($data['password'] ?? null)) {
-            $cashier->password = Hash::make($data['password']);
+            $account->password = Hash::make($data['password']);
         }
 
-        $cashier->save();
+        $account->save();
 
-        ActivityLogger::log('cashier_updated', 'Akun kasir '.$cashier->name.' diperbarui', $cashier);
+        ActivityLogger::log('account_updated', 'Akun '.$account->name.' diperbarui', $account);
 
-        return back()->with('success', 'Akun kasir diperbarui.');
+        return back()->with('success', 'Akun diperbarui.');
     }
 
-    public function toggle(User $cashier): RedirectResponse
+    public function toggle(Request $request, User $account): RedirectResponse
     {
-        $this->ensureKasir($cashier);
+        $this->ensureManageable($request->user(), $account);
 
-        $cashier->update(['is_active' => ! $cashier->is_active]);
+        $account->update(['is_active' => ! $account->is_active]);
 
-        ActivityLogger::log('cashier_toggled', 'Status akun '.$cashier->name.' diubah', $cashier);
+        ActivityLogger::log('account_toggled', 'Status akun '.$account->name.' diubah', $account);
 
         return back()->with('success', 'Status akun diperbarui.');
     }
 
-    public function destroy(User $cashier): RedirectResponse
+    public function destroy(Request $request, User $account): RedirectResponse
     {
-        $this->ensureKasir($cashier);
+        $this->ensureManageable($request->user(), $account);
 
-        if ($cashier->orders()->exists() || $cashier->shifts()->exists()) {
+        if ($account->orders()->exists() || $account->shifts()->exists()) {
             return back()->withErrors([
-                'cashier' => 'Akun '.$cashier->name.' punya riwayat transaksi/shift. Nonaktifkan saja, jangan dihapus.',
+                'account' => 'Akun '.$account->name.' punya riwayat transaksi/shift. Nonaktifkan saja, jangan dihapus.',
             ]);
         }
 
-        $name = $cashier->name;
-        $cashier->delete();
+        $name = $account->name;
+        $account->delete();
 
-        ActivityLogger::log('cashier_deleted', 'Akun kasir '.$name.' dihapus', $cashier);
+        ActivityLogger::log('account_deleted', 'Akun '.$name.' dihapus', $account);
 
-        return back()->with('success', 'Akun kasir dihapus.');
+        return back()->with('success', 'Akun dihapus.');
     }
 
-    private function ensureKasir(User $user): void
+    public function updatePassword(Request $request): RedirectResponse
     {
-        abort_unless($user->role === 'kasir', 404);
+        $user = $request->user();
+
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'max:72', 'confirmed'],
+        ], $this->messages());
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            return back()->withErrors(['current_password' => 'Password lama tidak cocok.']);
+        }
+
+        $user->password = Hash::make($data['password']);
+        $user->save();
+
+        ActivityLogger::log('account_password_updated', 'Password akun sendiri diperbarui', $user);
+
+        return back()->with('success', 'Password diperbarui.');
+    }
+
+    /**
+     * @return array<int, Role>
+     */
+    private function managedRoles(User $actor): array
+    {
+        return $actor->hasPermission('users.manage_owner')
+            ? [Role::Owner]
+            : [Role::Spv, Role::Kasir];
+    }
+
+    private function ensureManageable(User $actor, User $target): void
+    {
+        abort_if($target->isSuperAdmin(), 404);
+
+        $roles = $this->managedRoles($actor);
+
+        abort_unless(in_array($target->role, $roles, true), 404);
     }
 
     /**
@@ -141,6 +171,10 @@ class CashierController extends Controller
             'password.required' => 'Password wajib diisi.',
             'password.min' => 'Password minimal 8 karakter.',
             'password.max' => 'Password maksimal 72 karakter.',
+            'password.confirmed' => 'Konfirmasi password tidak cocok.',
+            'current_password.required' => 'Password lama wajib diisi.',
+            'role.required' => 'Peran wajib dipilih.',
+            'role.in' => 'Peran tidak diizinkan.',
         ];
     }
 }

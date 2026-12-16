@@ -83,23 +83,17 @@ class MenuController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'price' => ['required', 'integer', 'min:0', 'max:100000000'],
             'hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
-            'price_tanpa_nasi' => ['nullable', 'integer', 'min:0', 'max:100000000'],
-            'hpp_tanpa_nasi' => ['nullable', 'integer', 'min:0', 'max:100000000'],
             'variants' => ['nullable', 'array'],
             'variants.*.name' => ['required_with:variants', 'string', 'max:40'],
             'variants.*.price' => ['required_with:variants', 'integer', 'min:0', 'max:100000000'],
             'variants.*.hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
         ]);
 
-        $isFood = $this->isFoodCategory((int) $data['category_id']);
-
         $item = MenuItem::create([
             'category_id' => $data['category_id'],
             'name' => $data['name'],
             'price' => $data['price'],
             'hpp' => $data['hpp'] ?? null,
-            'price_tanpa_nasi' => $isFood ? ($data['price_tanpa_nasi'] ?? null) : null,
-            'hpp_tanpa_nasi' => $isFood ? ($data['hpp_tanpa_nasi'] ?? null) : null,
             'is_available' => true,
         ]);
 
@@ -129,8 +123,6 @@ class MenuController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'price' => ['required', 'integer', 'min:0', 'max:100000000'],
             'hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
-            'price_tanpa_nasi' => ['nullable', 'integer', 'min:0', 'max:100000000'],
-            'hpp_tanpa_nasi' => ['nullable', 'integer', 'min:0', 'max:100000000'],
             'variants' => ['nullable', 'array'],
             'variants.*.id' => ['nullable', 'integer'],
             'variants.*.name' => ['required_with:variants', 'string', 'max:40'],
@@ -138,17 +130,23 @@ class MenuController extends Controller
             'variants.*.hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
         ]);
 
-        $isFood = $this->isFoodCategory((int) $data['category_id']);
+        $hasRecipe = $item->recipes()->exists();
 
-        $old = ['name' => $item->name, 'price' => $item->price, 'hpp' => $item->hpp, 'category_id' => $item->category_id];
-        $item->update([
+        $old = ['name' => $item->name, 'price' => $item->price, 'hpp' => $item->hpp, 'hpp_source' => $item->hpp_source, 'category_id' => $item->category_id];
+        $attributes = [
             'category_id' => $data['category_id'],
             'name' => $data['name'],
             'price' => $data['price'],
-            'hpp' => $data['hpp'] ?? null,
-            'price_tanpa_nasi' => $isFood ? ($data['price_tanpa_nasi'] ?? null) : null,
-            'hpp_tanpa_nasi' => $isFood ? ($data['hpp_tanpa_nasi'] ?? null) : null,
-        ]);
+        ];
+
+        if ($hasRecipe) {
+            $attributes['hpp_source'] = 'recipe';
+        } else {
+            $attributes['hpp'] = $data['hpp'] ?? null;
+            $attributes['hpp_source'] = 'manual';
+        }
+
+        $item->update($attributes);
 
         if ($request->boolean('variants_managed')) {
             $submitted = collect($data['variants'] ?? [])
@@ -162,9 +160,12 @@ class MenuController extends Controller
                 $attributes = [
                     'name' => $variant['name'],
                     'price' => (int) $variant['price'],
-                    'hpp' => $variant['hpp'] ?? null,
                     'is_available' => true,
                 ];
+
+                if (! $hasRecipe) {
+                    $attributes['hpp'] = $variant['hpp'] ?? null;
+                }
 
                 if (! empty($variant['id'])) {
                     $item->variants()->where('id', (int) $variant['id'])->update($attributes);
@@ -193,13 +194,6 @@ class MenuController extends Controller
                 ->values()
                 ->all(),
         ]);
-    }
-
-    private function isFoodCategory(int $categoryId): bool
-    {
-        $category = Category::find($categoryId);
-
-        return $category !== null && str_contains(strtolower($category->name), 'makanan');
     }
 
     public function toggle(MenuItem $item): RedirectResponse

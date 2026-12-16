@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Log aktivitas - Nara POS')
+@section('title', 'Log aktivitas - Komiu Project')
 
 @section('content')
     <div class="flex flex-wrap items-end justify-between gap-3">

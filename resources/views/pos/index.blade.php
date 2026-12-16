@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Kasir - Nara POS')
+@section('title', 'Kasir - Komiu Project')
 
 @section('content')
     <div class="grid gap-4 pb-20 lg:grid-cols-[minmax(0,1fr)_380px] lg:pb-0">
@@ -117,21 +117,22 @@
                         <x-icon name="wallet" :size="18" /> Bayar
                     </button>
                     <button id="save-btn" type="button" class="btn btn-secondary w-full" disabled>Open Bill</button>
+                    <button id="repeat-btn" type="button" class="btn btn-ghost w-full" disabled>Ulangi item terakhir</button>
                 </div>
             </div>
         </aside>
     </div>
 
     <div id="variant-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-espresso/40 px-4">
-        <div class="w-full max-w-sm rounded-xl bg-paper p-5 shadow-xl">
-            <div class="flex items-start justify-between">
+        <div class="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl bg-paper p-5 shadow-xl">
+            <div class="flex shrink-0 items-start justify-between">
                 <div>
-                    <h3 class="text-base font-semibold text-espresso">Pilih varian</h3>
+                    <h3 class="text-base font-semibold text-espresso">Pilih varian &amp; tambahan</h3>
                     <p id="variant-title" class="text-sm text-ink-soft"></p>
                 </div>
-                <button type="button" data-close class="text-ink-soft hover:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>
+                <button type="button" data-close class="text-ink-soft active:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>
             </div>
-            <div id="variant-options" class="mt-4 space-y-2"></div>
+            <div id="variant-options" class="mt-4 min-h-0 flex-1 overflow-y-auto pr-1"></div>
         </div>
     </div>
 
@@ -174,7 +175,7 @@
                         <p class="mt-2 text-[12px] text-ink-soft">Pindai gambar QRIS untuk membayar.</p>
                     </div>
                 @else
-                    <p class="rounded-lg bg-ivory px-3 py-2 text-[13px] text-ink-soft">Gambar QRIS belum diatur. Unggah di halaman Storage.</p>
+                    <p class="rounded-lg bg-ivory px-3 py-2 text-[13px] text-ink-soft">Gambar QRIS belum diatur. Unggah di halaman Pengaturan.</p>
                 @endif
             </div>
 
@@ -202,7 +203,7 @@
 
             <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-dashed border-line bg-white px-3 py-4">
                 <div class="mx-auto w-full max-w-[320px]">
-                    <img id="receipt-logo" src="{{ asset('logobw.png') }}?v={{ filemtime(public_path('logobw.png')) }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain grayscale" />
+                    <img id="receipt-logo" src="{{ asset('komiu-logo-print.png') }}?v={{ filemtime(public_path('komiu-logo-print.png')) }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain" />
                     <pre id="receipt-preview" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-espresso"></pre>
                     <div id="receipt-cut" class="mt-2 flex items-center gap-2 text-[10px] text-ink-soft/70">
                         <span class="h-px flex-1 border-t border-dashed border-line"></span>

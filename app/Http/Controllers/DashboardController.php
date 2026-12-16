@@ -16,14 +16,18 @@ class DashboardController extends Controller
 {
     public function index(Request $request): View
     {
+        $user = $request->user();
         $today = now()->startOfDay();
-        $isOwner = $request->user()->isOwner();
+        $canViewReports = $user->hasPermission('reports.view');
+        $canViewProfit = $user->hasPermission('profit.view');
+        $canManagePrinters = $user->hasPermission('printers.manage');
+        $canViewHpp = $user->hasPermission('hpp.view');
 
         $range = $request->query('range');
         $fromInput = $request->date('from');
         $toInput = $request->date('to');
 
-        if (! $isOwner) {
+        if (! $canViewReports) {
             $range = 'today';
             $fromInput = null;
             $toInput = null;
@@ -53,7 +57,7 @@ class DashboardController extends Controller
         if (! in_array($status, ['paid', 'open', 'void', 'refund', 'all'], true)) {
             $status = 'paid';
         }
-        if (! $isOwner) {
+        if (! $canViewReports) {
             $status = 'paid';
         }
 
@@ -120,7 +124,7 @@ class DashboardController extends Controller
                 ->when($from, fn ($q) => $q->where('orders.opened_at', '>=', $from))
                 ->where('orders.opened_at', '<=', $to)
                 ->where('order_items.status', 'active')
-                ->selectRaw('COALESCE(SUM('.\App\Models\DailySummary::hppExpression().' * order_items.qty), 0) as hpp')
+                ->selectRaw('COALESCE(SUM('.DailySummary::hppExpression().' * order_items.qty), 0) as hpp')
                 ->value('hpp');
 
             $openCategoryRows = DB::table('order_items')
@@ -321,7 +325,11 @@ class DashboardController extends Controller
             ->sortByDesc('total')
             ->values();
 
-        $recentOrders = Order::with('cashier')->latest('opened_at')->limit(8)->get();
+        $recentOrders = Order::with('cashier')
+            ->when(! $user->hasPermission('orders.view_all'), fn ($q) => $q->where('cashier_id', $user->id))
+            ->latest('opened_at')
+            ->limit(8)
+            ->get();
         $failedJobs = PrintJob::where('status', 'failed')->count();
         $pendingJobs = PrintJob::whereIn('status', ['pending', 'claimed'])->count();
 
@@ -343,7 +351,8 @@ class DashboardController extends Controller
         return view('dashboard', compact(
             'revenue', 'netRevenue', 'hppTotal', 'ordersCount', 'soldByCategory', 'categoryItems', 'categories',
             'series', 'byCategory', 'recentOrders', 'failedJobs', 'pendingJobs',
-            'filters', 'rangeLabel', 'status', 'statusLabel'
+            'filters', 'rangeLabel', 'status', 'statusLabel',
+            'canViewReports', 'canViewProfit', 'canManagePrinters', 'canViewHpp'
         ));
     }
 

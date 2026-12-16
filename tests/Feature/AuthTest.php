@@ -28,6 +28,24 @@ class AuthTest extends TestCase
             ->assertRedirect(route('pos.index'));
     }
 
+    public function test_login_super_admin_dan_spv_diarahkan_ke_dashboard(): void
+    {
+        foreach ([['superadmin', 'super_admin'], ['spv', 'spv']] as [$username, $role]) {
+            User::create([
+                'name' => ucfirst($role),
+                'username' => $username,
+                'password' => 'password123',
+                'role' => $role,
+            ]);
+
+            $this->post(route('login'), ['username' => $username, 'password' => 'password123'])
+                ->assertRedirect(route('dashboard'));
+
+            $this->assertAuthenticated();
+            $this->post(route('logout'))->assertRedirect(route('login'));
+        }
+    }
+
     public function test_halaman_login_tidak_menampilkan_akun_demo(): void
     {
         $this->get(route('login'))

@@ -34,6 +34,38 @@
             <circle cx="12" cy="12" r="9" />
             <path d="M12 7v5l3 2" />
             @break
+        @case('settings')
+            <path d="M4 6h16M4 12h16M4 18h16" />
+            <circle cx="9" cy="6" r="2" />
+            <circle cx="15" cy="12" r="2" />
+            <circle cx="8" cy="18" r="2" />
+            @break
+        @case('ingredient')
+            <path d="M4 8 12 4l8 4-8 4-8-4Z" />
+            <path d="M4 8v8l8 4 8-4V8" />
+            <path d="M12 12v8" />
+            @break
+        @case('stock')
+            <path d="M5 7h14v13H5z" />
+            <path d="M5 7l2-3h10l2 3" />
+            <path d="M9 11h6" />
+            <path d="M9 15h6" />
+            @break
+        @case('modifier')
+            <path d="M4 7h7M15 7h5" />
+            <circle cx="13" cy="7" r="2" />
+            <path d="M4 17h5M13 17h7" />
+            <circle cx="11" cy="17" r="2" />
+            @break
+        @case('hpp')
+            <path d="M4 19V5" />
+            <path d="M4 19h16" />
+            <path d="m7 15 4-5 3 3 5-7" />
+            @break
+        @case('edit')
+            <path d="M4 20h4L18 10a2.8 2.8 0 0 0-4-4L4 16v4Z" />
+            <path d="m13 7 4 4" />
+            @break
         @case('logout')
             <path d="M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4" />
             <path d="M10 8l-4 4 4 4" />

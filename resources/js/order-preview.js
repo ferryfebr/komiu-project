@@ -96,6 +96,9 @@ if (receiptModal && payModal) {
         const cash = Number(data.cash || 0);
         const rows = [];
 
+        if ((outlet.name || '').trim() !== '') {
+            rows.push(center(String(outlet.name).toUpperCase()));
+        }
         wrap(outlet.address || '').forEach((line) => {
             if (line) rows.push(center(line));
         });
@@ -124,9 +127,8 @@ if (receiptModal && payModal) {
         }
         rows.push('Status: ' + (data.paid ? 'LUNAS' : 'TERBUKA'));
         rows.push(sep);
-        rows.push(center(outlet.footer || 'Terima kasih'));
+        if ((outlet.footer || '').trim() !== '') rows.push(center(outlet.footer));
         rows.push(center('Kasir: ' + (data.cashier || '-')));
-        rows.push(center('@narafitnessresto'));
         rows.push(center('created by MasakSeni'));
 
         return rows;

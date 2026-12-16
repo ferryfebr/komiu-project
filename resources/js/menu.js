@@ -28,24 +28,6 @@ if (rows && addButton && template) {
     });
 }
 
-document.querySelectorAll('select[name="category_id"]').forEach((select) => {
-    const form = select.closest('form');
-    const fields = form?.querySelector('[data-tanpa-nasi-fields]');
-    if (!fields) return;
-
-    const sync = () => {
-        const option = select.options[select.selectedIndex];
-        const isFood = option?.dataset.food === '1';
-        fields.hidden = !isFood;
-        fields.querySelectorAll('input').forEach((input) => {
-            input.disabled = !isFood;
-        });
-    };
-
-    select.addEventListener('change', sync);
-    sync();
-});
-
 document.querySelectorAll('[data-variant-editor]').forEach((form) => {
     const container = form.querySelector('[data-variant-rows]');
     const addBtn = form.querySelector('[data-add-variant]');

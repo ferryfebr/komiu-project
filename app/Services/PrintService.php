@@ -44,7 +44,7 @@ class PrintService
             return null;
         }
 
-        $order->loadMissing(['items.menuItem.category', 'cashier']);
+        $order->loadMissing(['items.menuItem.category', 'items.modifiers.option', 'cashier']);
 
         $items = $order->items
             ->where('status', 'active')
@@ -112,7 +112,7 @@ class PrintService
             return null;
         }
 
-        $order->loadMissing(['items', 'payments', 'cashier']);
+        $order->loadMissing(['items.modifiers.option', 'payments', 'cashier']);
         $payload = PrintFormatter::for($printer)->receipt($order, $order->items, $order->payments, $copy);
         $suffix = $copy ? ':copy:'.Str::uuid() : ':'.$kind;
         if ($kind === 'bill') {
@@ -147,7 +147,7 @@ class PrintService
             return;
         }
 
-        $order->loadMissing(['items.menuItem.category', 'cashier']);
+        $order->loadMissing(['items.menuItem.category', 'items.modifiers.option', 'cashier']);
 
         $items = $order->items->where('status', 'active');
         if ($items->isEmpty()) {

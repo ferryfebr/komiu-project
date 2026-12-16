@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Shift - Nara POS')
+@section('title', 'Shift - Komiu Project')
 
 @section('content')
     <div>
@@ -70,7 +70,7 @@
         </a>
     </div>
 
-    @if (auth()->user()->isOwner())
+    @if ($canViewAllShifts)
         <form method="GET" action="{{ route('shift.index') }}" class="mt-3 flex flex-wrap items-end gap-2">
             <div>
                 <label class="label" for="history-kasir">Kasir</label>
@@ -89,7 +89,7 @@
         <table class="table">
             <thead>
                 <tr>
-                    @if (auth()->user()->isOwner())
+                    @if ($canViewAllShifts)
                         <th>Kasir</th>
                     @endif
                     <th>Dibuka</th>
@@ -103,7 +103,7 @@
             <tbody>
                 @forelse ($history as $shift)
                     <tr>
-                        @if (auth()->user()->isOwner())
+                        @if ($canViewAllShifts)
                             <td class="font-medium text-espresso">{{ $shift->user?->name ?? '-' }}</td>
                         @endif
                         <td class="text-ink-soft">{{ $shift->opened_at->format('d/m/Y H:i') }}</td>
@@ -118,7 +118,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="{{ auth()->user()->isOwner() ? 7 : 6 }}" class="py-8 text-center text-ink-soft">Belum ada riwayat shift.</td></tr>
+                    <tr><td colspan="{{ $canViewAllShifts ? 7 : 6 }}" class="py-8 text-center text-ink-soft">Belum ada riwayat shift.</td></tr>
                 @endforelse
             </tbody>
         </table>

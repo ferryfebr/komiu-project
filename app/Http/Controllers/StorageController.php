@@ -10,7 +10,6 @@ use App\Models\Shift;
 use App\Services\StorageGuard;
 use App\Support\ExcelExport;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
@@ -32,40 +31,7 @@ class StorageController extends Controller
             'quota' => StorageGuard::quotaMb(),
         ];
 
-        $qrisImage = Setting::qrisImageUrl();
-
-        return view('storage.index', compact('stats', 'retention', 'usage', 'qrisImage'));
-    }
-
-    public function uploadQris(Request $request): RedirectResponse
-    {
-        $request->validate([
-            'qris_image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-        ]);
-
-        $path = $request->file('qris_image')->store('qris', 'public');
-        $old = Setting::get('qris_image');
-
-        Setting::put('qris_image', $path);
-
-        if ($old && $old !== $path) {
-            Storage::disk('public')->delete($old);
-        }
-
-        return back()->with('success', 'Gambar QRIS berhasil disimpan.');
-    }
-
-    public function deleteQris(): RedirectResponse
-    {
-        $path = Setting::get('qris_image');
-
-        if ($path) {
-            Storage::disk('public')->delete($path);
-        }
-
-        Setting::put('qris_image', null);
-
-        return back()->with('success', 'Gambar QRIS dihapus.');
+        return view('storage.index', compact('stats', 'retention', 'usage'));
     }
 
     public function showQris(): StreamedResponse

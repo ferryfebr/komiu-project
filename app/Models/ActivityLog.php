@@ -56,11 +56,22 @@ class ActivityLog extends Model
             'cashier_toggled' => 'Status akun kasir',
             'cashier_deleted' => 'Akun kasir dihapus',
             'owner_account_updated' => 'Akun owner diubah',
+            'account_created' => 'Akun baru',
+            'account_updated' => 'Akun diubah',
+            'account_toggled' => 'Status akun diubah',
+            'account_deleted' => 'Akun dihapus',
+            'account_password_updated' => 'Password sendiri diubah',
+            'settings_updated' => 'Pengaturan diubah',
+            'modifier_group_created' => 'Kelompok pilihan baru',
+            'modifier_group_updated' => 'Kelompok pilihan diubah',
+            'modifier_group_deleted' => 'Kelompok pilihan dihapus',
+            'modifier_option_created' => 'Pilihan tambahan baru',
+            'modifier_option_updated' => 'Pilihan tambahan diubah',
+            'modifier_option_deleted' => 'Pilihan tambahan dihapus',
+            'modifier_effect_created' => 'Aturan bahan baru',
+            'modifier_effect_deleted' => 'Aturan bahan dihapus',
             'storage_settings_updated' => 'Batas storage diubah',
             'storage_autoclean_run' => 'Auto-clean dijalankan',
-            'reservation_created' => 'Reservasi baru',
-            'reservation_updated' => 'Ubah reservasi',
-            'reservation_deleted' => 'Hapus reservasi',
             default => $this->action,
         };
     }
@@ -68,8 +79,8 @@ class ActivityLog extends Model
     public function tone(): string
     {
         return match ($this->action) {
-            'login_failed', 'order_void', 'menu_deleted', 'reservation_deleted', 'category_deleted', 'cashier_deleted' => 'danger',
-            'order_paid', 'login', 'shift_closed', 'reservation_created' => 'success',
+            'login_failed', 'order_void', 'menu_deleted', 'category_deleted', 'cashier_deleted', 'account_deleted' => 'danger',
+            'order_paid', 'login', 'shift_closed', 'account_created' => 'success',
             default => 'neutral',
         };
     }

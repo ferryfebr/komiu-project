@@ -19,15 +19,18 @@ class StorageExportTest extends TestCase
 
     private User $kasir;
 
+    private User $superAdmin;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->owner = User::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'role' => 'owner']);
         $this->kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'password123', 'role' => 'kasir']);
+        $this->superAdmin = User::create(['name' => 'Super Admin', 'username' => 'superadmin', 'password' => 'password123', 'role' => 'super_admin']);
     }
 
-    public function test_owner_menjalankan_autoclean(): void
+    public function test_super_admin_menjalankan_autoclean(): void
     {
         ActivityLog::create(['action' => 'login', 'description' => 'a']);
         ActivityLog::create(['action' => 'logout', 'description' => 'b']);
@@ -50,7 +53,7 @@ class StorageExportTest extends TestCase
             'received_by' => $this->kasir->id, 'paid_at' => now()->subDay(),
         ]);
 
-        $this->actingAs($this->owner)->post(route('storage.run'))->assertRedirect();
+        $this->actingAs($this->superAdmin)->post(route('storage.run'))->assertRedirect();
 
         $this->assertSame(0, ActivityLog::count());
         $this->assertSame(0, Order::whereIn('status', ['paid', 'void'])->count());
@@ -82,7 +85,7 @@ class StorageExportTest extends TestCase
             'received_by' => $this->kasir->id, 'paid_at' => now(),
         ]);
 
-        $this->actingAs($this->owner)->post(route('storage.run'))->assertRedirect();
+        $this->actingAs($this->superAdmin)->post(route('storage.run'))->assertRedirect();
 
         $this->assertDatabaseMissing('orders', ['id' => $order->id]);
         $this->assertDatabaseMissing('payments', ['order_id' => $order->id]);
@@ -102,10 +105,10 @@ class StorageExportTest extends TestCase
             ->assertSee('30.000');
     }
 
-    public function test_semua_export_csv_owner(): void
+    public function test_semua_export_csv_super_admin(): void
     {
         foreach (['storage.export.activity', 'storage.export.orders', 'storage.export.summaries', 'storage.export.shifts'] as $route) {
-            $response = $this->actingAs($this->owner)->get(route($route));
+            $response = $this->actingAs($this->superAdmin)->get(route($route));
 
             $response->assertOk();
             $this->assertStringContainsString('spreadsheetml', (string) $response->headers->get('content-type'));

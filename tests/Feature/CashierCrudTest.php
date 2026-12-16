@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -13,6 +14,8 @@ class CashierCrudTest extends TestCase
 
     private User $owner;
 
+    private User $superAdmin;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -23,31 +26,95 @@ class CashierCrudTest extends TestCase
             'password' => 'password123',
             'role' => 'owner',
         ]);
+
+        $this->superAdmin = User::create([
+            'name' => 'Super Admin',
+            'username' => 'superadmin',
+            'password' => 'password123',
+            'role' => 'super_admin',
+        ]);
     }
 
-    public function test_owner_bisa_membuat_akun_kasir(): void
+    public function test_owner_bisa_membuat_akun_spv_dan_kasir(): void
     {
-        $this->withoutExceptionHandling();
+        foreach ([Role::Spv->value => 'spvbaru', Role::Kasir->value => 'kasirbaru'] as $role => $username) {
+            $this->actingAs($this->owner)
+                ->post(route('cashiers.store'), [
+                    'name' => 'Akun '.$role,
+                    'username' => $username,
+                    'password' => 'rahasia123',
+                    'role' => $role,
+                    'is_active' => '1',
+                ])
+                ->assertRedirect();
+        }
+
+        $spv = User::where('username', 'spvbaru')->firstOrFail();
+        $kasir = User::where('username', 'kasirbaru')->firstOrFail();
+
+        $this->assertSame(Role::Spv, $spv->role);
+        $this->assertSame(Role::Kasir, $kasir->role);
+        $this->assertTrue(Hash::check('rahasia123', $kasir->password));
+    }
+
+    public function test_owner_tidak_bisa_membuat_akun_owner(): void
+    {
         $this->actingAs($this->owner)
             ->post(route('cashiers.store'), [
-                'name' => 'Kasir Baru',
-                'username' => 'kasirbaru',
+                'name' => 'Owner Baru',
+                'username' => 'ownerbaru',
                 'password' => 'rahasia123',
+                'role' => 'owner',
+                'is_active' => '1',
+            ])
+            ->assertSessionHasErrors('role');
+
+        $this->assertDatabaseMissing('users', ['username' => 'ownerbaru']);
+    }
+
+    public function test_super_admin_bisa_membuat_akun_owner(): void
+    {
+        $this->actingAs($this->superAdmin)
+            ->post(route('cashiers.store'), [
+                'name' => 'Owner Baru',
+                'username' => 'ownerbaru',
+                'password' => 'rahasia123',
+                'role' => 'owner',
                 'is_active' => '1',
             ])
             ->assertRedirect();
 
-        $cashier = User::where('username', 'kasirbaru')->first();
+        $this->assertSame(Role::Owner, User::where('username', 'ownerbaru')->firstOrFail()->role);
+    }
 
-        $this->assertNotNull($cashier);
-        $this->assertSame('kasir', $cashier->role);
-        $this->assertTrue($cashier->is_active);
-        $this->assertTrue(Hash::check('rahasia123', $cashier->password));
+    public function test_owner_tidak_melihat_super_admin_di_daftar_akun(): void
+    {
+        $this->actingAs($this->owner)
+            ->get(route('cashiers.index'))
+            ->assertOk()
+            ->assertDontSee('superadmin')
+            ->assertDontSee('Super Admin');
+    }
+
+    public function test_super_admin_mengelola_owner_tanpa_melihat_super_admin_lain(): void
+    {
+        User::create([
+            'name' => 'Super Admin Lain',
+            'username' => 'superadmin2',
+            'password' => 'password123',
+            'role' => 'super_admin',
+        ]);
+
+        $this->actingAs($this->superAdmin)
+            ->get(route('cashiers.index'))
+            ->assertOk()
+            ->assertSee('owner')
+            ->assertDontSee('superadmin2');
     }
 
     public function test_edit_tanpa_password_tidak_mengubah_password(): void
     {
-        $cashier = User::create([
+        $account = User::create([
             'name' => 'Kasir Lama',
             'username' => 'kasirlama',
             'password' => 'rahasia123',
@@ -55,170 +122,83 @@ class CashierCrudTest extends TestCase
         ]);
 
         $this->actingAs($this->owner)
-            ->put(route('cashiers.update', $cashier), [
+            ->put(route('cashiers.update', $account), [
                 'name' => 'Kasir Baru',
                 'username' => 'kasirlama',
+                'role' => 'kasir',
                 'password' => '',
                 'is_active' => '1',
             ])
             ->assertRedirect();
 
-        $cashier->refresh();
+        $account->refresh();
 
-        $this->assertSame('Kasir Baru', $cashier->name);
-        $this->assertTrue(Hash::check('rahasia123', $cashier->password));
+        $this->assertSame('Kasir Baru', $account->name);
+        $this->assertTrue(Hash::check('rahasia123', $account->password));
     }
 
-    public function test_owner_bisa_mengubah_username_dan_password_sendiri(): void
+    public function test_owner_hanya_bisa_mengganti_password_sendiri(): void
     {
         $this->actingAs($this->owner)
-            ->get(route('cashiers.index'))
-            ->assertOk()
-            ->assertSee('Manajemen akun');
-
-        $this->actingAs($this->owner)
-            ->put(route('cashiers.owner.update'), [
+            ->put(route('cashiers.update', $this->owner), [
+                'name' => 'Owner Baru',
                 'username' => 'ownerbaru',
-                'password' => 'rahasia456',
+                'role' => 'owner',
+                'is_active' => '1',
             ])
-            ->assertRedirect();
+            ->assertNotFound();
 
-        $this->owner->refresh();
-
-        $this->assertSame('ownerbaru', $this->owner->username);
-        $this->assertTrue(Hash::check('rahasia456', $this->owner->password));
+        $this->assertSame('owner', $this->owner->fresh()->username);
 
         $this->actingAs($this->owner)
-            ->put(route('cashiers.owner.update'), [
-                'username' => 'ownerbaru',
-                'password' => '',
+            ->put(route('account.password'), [
+                'current_password' => 'password123',
+                'password' => 'rahasia456',
+                'password_confirmation' => 'rahasia456',
             ])
             ->assertRedirect();
 
         $this->assertTrue(Hash::check('rahasia456', $this->owner->fresh()->password));
     }
 
-    public function test_password_owner_baru_langsung_bisa_dipakai_login(): void
+    public function test_ganti_password_butuh_password_lama_yang_benar(): void
     {
         $this->actingAs($this->owner)
-            ->put(route('cashiers.owner.update'), [
-                'username' => 'ownerlogin',
-                'password' => 'passwordbaru',
+            ->put(route('account.password'), [
+                'current_password' => 'salah',
+                'password' => 'rahasia456',
+                'password_confirmation' => 'rahasia456',
             ])
-            ->assertRedirect()
-            ->assertSessionHasNoErrors();
+            ->assertSessionHasErrors('current_password');
 
-        $this->post(route('logout'))->assertRedirect(route('login'));
-
-        $this->post(route('login'), ['username' => 'ownerlogin', 'password' => 'passwordbaru'])
-            ->assertRedirect(route('dashboard'));
-
-        $this->assertAuthenticatedAs($this->owner->fresh());
-
-        $this->post(route('logout'))->assertRedirect(route('login'));
-
-        $this->from(route('login'))
-            ->post(route('login'), ['username' => 'ownerlogin', 'password' => 'password123'])
-            ->assertSessionHasErrors('username');
-
-        $this->assertGuest();
+        $this->assertTrue(Hash::check('password123', $this->owner->fresh()->password));
     }
 
-    public function test_password_kasir_baru_langsung_bisa_dipakai_login(): void
+    public function test_toggle_dan_hapus_akun_staf(): void
     {
-        $cashier = User::create([
-            'name' => 'Kasir Password',
-            'username' => 'kasirpw',
-            'password' => 'rahasia123',
-            'role' => 'kasir',
-        ]);
-
-        $this->actingAs($this->owner)
-            ->put(route('cashiers.update', $cashier), [
-                'name' => 'Kasir Password',
-                'username' => 'kasirpwbaru',
-                'password' => 'passwordbaru',
-                'is_active' => '1',
-            ])
-            ->assertRedirect()
-            ->assertSessionHasNoErrors();
-
-        $this->post(route('logout'))->assertRedirect(route('login'));
-
-        $this->post(route('login'), ['username' => 'kasirpwbaru', 'password' => 'passwordbaru'])
-            ->assertRedirect(route('pos.index'));
-
-        $this->assertAuthenticatedAs($cashier->fresh());
-    }
-
-    public function test_toggle_dan_hapus_akun_kasir(): void
-    {
-        $cashier = User::create([
+        $account = User::create([
             'name' => 'Kasir',
             'username' => 'kasirx',
             'password' => 'rahasia123',
             'role' => 'kasir',
         ]);
 
-        $this->actingAs($this->owner)->post(route('cashiers.toggle', $cashier))->assertRedirect();
-        $this->assertFalse($cashier->fresh()->is_active);
+        $this->actingAs($this->owner)->post(route('cashiers.toggle', $account))->assertRedirect();
+        $this->assertFalse($account->fresh()->is_active);
 
-        $this->actingAs($this->owner)->delete(route('cashiers.destroy', $cashier))->assertRedirect();
-        $this->assertDatabaseMissing('users', ['id' => $cashier->id]);
+        $this->actingAs($this->owner)->delete(route('cashiers.destroy', $account))->assertRedirect();
+        $this->assertDatabaseMissing('users', ['id' => $account->id]);
     }
 
-    public function test_update_owner_menolak_username_terpakai_dan_password_pendek(): void
+    public function test_kasir_tidak_bisa_akses_halaman_akun(): void
     {
-        User::create([
-            'name' => 'Kasir',
-            'username' => 'kasirlama',
-            'password' => 'rahasia123',
-            'role' => 'kasir',
-        ]);
-
-        $this->actingAs($this->owner)
-            ->put(route('cashiers.owner.update'), [
-                'username' => 'kasirlama',
-                'password' => '',
-            ])
-            ->assertSessionHasErrors('username');
-
-        $this->actingAs($this->owner)
-            ->put(route('cashiers.owner.update'), [
-                'username' => 'owner',
-                'password' => 'pendek',
-            ])
-            ->assertSessionHasErrors('password');
-
-        $this->assertSame('owner', $this->owner->fresh()->username);
-    }
-
-    public function test_kasir_tidak_bisa_mengubah_akun_owner(): void
-    {
-        $cashier = User::create([
-            'name' => 'Kasir',
-            'username' => 'kasirq',
-            'password' => 'rahasia123',
-            'role' => 'kasir',
-        ]);
-
-        $this->actingAs($cashier)
-            ->put(route('cashiers.owner.update'), [
-                'username' => 'diambilalih',
-                'password' => 'rahasia456',
-            ])
-            ->assertForbidden();
-    }
-
-    public function test_kasir_tidak_bisa_akses_halaman_akun_kasir(): void
-    {
-        $cashier = User::create([
+        $kasir = User::create([
             'name' => 'Kasir',
             'username' => 'kasirz',
             'password' => 'rahasia123',
             'role' => 'kasir',
         ]);
 
-        $this->actingAs($cashier)->get(route('cashiers.index'))->assertForbidden();
+        $this->actingAs($kasir)->get(route('cashiers.index'))->assertForbidden();
     }
 }

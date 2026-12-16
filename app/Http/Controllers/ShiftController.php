@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Role;
 use App\Models\Payment;
 use App\Models\Shift;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Support\ExcelExport;
 use Illuminate\Http\RedirectResponse;
@@ -17,11 +19,15 @@ class ShiftController extends Controller
     {
         $user = $request->user();
         $active = $user->activeShift();
+        $canViewAllShifts = $user->hasPermission('shift.view_all');
 
         $historyQuery = Shift::query()->with('user');
 
-        if ($user->isOwner()) {
-            $cashiers = \App\Models\User::where('role', 'kasir')->orderBy('name')->get();
+        if ($canViewAllShifts) {
+            $cashiers = User::query()
+                ->whereIn('role', [Role::Owner->value, Role::Spv->value, Role::Kasir->value])
+                ->orderBy('name')
+                ->get();
             $historyQuery->when(
                 $request->integer('user_id'),
                 fn ($q, $userId) => $q->where('user_id', $userId)
@@ -43,7 +49,7 @@ class ShiftController extends Controller
                 ->sum('payments.amount');
         }
 
-        return view('shift.index', compact('active', 'history', 'cashIn', 'cashiers'));
+        return view('shift.index', compact('active', 'history', 'cashIn', 'cashiers', 'canViewAllShifts'));
     }
 
     public function export(Request $request): StreamedResponse
@@ -52,7 +58,7 @@ class ShiftController extends Controller
 
         $query = Shift::with('user');
 
-        if ($user->isOwner()) {
+        if ($user->hasPermission('shift.view_all')) {
             $query->when($request->integer('user_id'), fn ($q, $userId) => $q->where('user_id', $userId));
         } else {
             $query->where('user_id', $user->id);

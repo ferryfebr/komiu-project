@@ -60,6 +60,14 @@ class PrintFormatter
             if ($item->note) {
                 $addPlain('>> '.strtoupper($this->clean($item->note)));
             }
+
+            foreach ($item->modifiers ?? [] as $modifier) {
+                if ($modifier->option?->is_default) {
+                    continue;
+                }
+
+                $addPlain('+ '.strtoupper($this->clean($modifier->short_label)));
+            }
         }
 
         $addPlain($thin);
@@ -119,6 +127,7 @@ class PrintFormatter
                             $curLen = strlen($chunk);
                         }
                     }
+
                     continue;
                 }
 
@@ -172,12 +181,15 @@ class PrintFormatter
         $bytes = "\x1B\x40"; // ESC @ init
 
         // Logo hitam-putih di tengah bila tersedia.
-        $logoPath = public_path('logobw.png');
+        $logoPath = public_path('komiu-logo-print.png');
         if (! is_file($logoPath)) {
-            $logoPath = base_path('logobw.png');
+            $logoPath = base_path('komiu-logo-print.png');
         }
         if (! is_file($logoPath)) {
-            $logoPath = base_path('logo.png');
+            $logoPath = public_path('logobw.png');
+        }
+        if (! is_file($logoPath)) {
+            $logoPath = base_path('logobw.png');
         }
         if (is_file($logoPath)) {
             $logoWidth = min(576, max(128, (int) round($width * 12 * 0.6864)));
@@ -188,7 +200,13 @@ class PrintFormatter
 
         $lines = [];
 
-        // Alamat outlet di bawah logo.
+        // Nama outlet di bawah logo.
+        $outletName = $this->clean(Setting::get('outlet_name', 'Komiu Project'));
+        if ($outletName !== '') {
+            $lines[] = ["\x1B\x61\x01".$this->center(strtoupper($outletName), $width), false];
+        }
+
+        // Alamat outlet di bawah nama.
         foreach ($this->wrap($address, $width) as $addrLine) {
             if ($addrLine !== '') {
                 $lines[] = ["\x1B\x61\x01".$this->center($addrLine, $width), false];
@@ -220,6 +238,17 @@ class PrintFormatter
             }
             if ($item->note) {
                 $lines[] = ['   * '.$this->clean($item->note), false];
+            }
+
+            foreach ($item->modifiers ?? [] as $modifier) {
+                $delta = (int) $modifier->price_delta;
+
+                if ($delta === 0) {
+                    continue;
+                }
+
+                $sign = $delta > 0 ? '+' : '-';
+                $lines[] = ['   '.$sign.' '.$this->clean($modifier->short_label).' '.number_format(abs($delta), 0, ',', '.'), false];
             }
         }
 
@@ -260,11 +289,12 @@ class PrintFormatter
         $lines[] = ['Status: '.$statusLabel, false];
         $lines[] = [str_repeat('-', $width), false];
 
-        // Footer: ucapan terima kasih + nama kasir.
-        $footer = $this->clean(Setting::get('receipt_footer', 'Terima kasih'));
-        $lines[] = ["\x1B\x61\x01".$this->center($footer, $width), false];
+        // Footer: ucapan terima kasih (bila diisi) + nama kasir.
+        $footer = $this->clean(Setting::get('receipt_footer', ''));
+        if ($footer !== '') {
+            $lines[] = ["\x1B\x61\x01".$this->center($footer, $width), false];
+        }
         $lines[] = ["\x1B\x61\x01".$this->center('Kasir: '.$this->clean($order->cashier?->name ?? '-'), $width), false];
-        $lines[] = ["\x1B\x61\x01".$this->center('@narafitnessresto', $width), false];
         $lines[] = ["\x1B\x61\x01".$this->center('created by MasakSeni', $width), false];
 
         if ($copy) {

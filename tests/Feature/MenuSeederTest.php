@@ -14,23 +14,78 @@ class MenuSeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_sambal_category_is_seeded_with_three_items_at_5000(): void
+    public function test_menu_seeder_mengikuti_daftar_menu_komiu(): void
     {
         $this->seed(MenuSeeder::class);
 
-        $category = Category::where('name', 'Sambal')->first();
+        $this->assertSame(10, Category::count());
+        $this->assertSame(83, MenuItem::count());
 
-        $this->assertNotNull($category);
-        $this->assertSame(3, $category->sort_order);
-        $this->assertTrue($category->is_active);
+        $expectedCounts = [
+            'Coffee Signature' => 11,
+            'Black & White Based' => 4,
+            'Non Coffee & Tea Series' => 11,
+            'Mocktail' => 4,
+            'Nasi Goreng Series' => 8,
+            'Mie Series' => 13,
+            'Rice Bowl' => 8,
+            'Menu Sharing' => 12,
+            'Junks Food' => 6,
+            'Snacks' => 6,
+        ];
 
-        $items = MenuItem::where('category_id', $category->id)->orderBy('name')->get();
+        foreach ($expectedCounts as $categoryName => $count) {
+            $category = Category::where('name', $categoryName)->firstOrFail();
 
-        $this->assertSame(['Sambal Dadak', 'Sambal Matah', 'Sambal Terasi'], $items->pluck('name')->all());
-        $this->assertSame([5000, 5000, 5000], $items->pluck('price')->all());
+            $this->assertTrue($category->is_active);
+            $this->assertSame($count, $category->menuItems()->count(), $categoryName);
+        }
+
+        $coffee = Category::where('name', 'Coffee Signature')->firstOrFail();
+        $kalcer = MenuItem::where('category_id', $coffee->id)->where('name', 'Kopi Kalcer')->firstOrFail();
+
+        $this->assertSame(27000, $kalcer->price);
+        $this->assertSame(1, $kalcer->sort_order);
+
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Steak']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Teh Pucuk']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Rokok']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Chiken Teriyaki']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Ayam Balado']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Nasgor Kepompong']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Sweet Egg']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Air Mineral']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Nasi Putih']);
+        $this->assertDatabaseMissing('menu_items', ['name' => 'Kangkung Cah']);
+        $this->assertFalse(Category::where('name', 'Sushi Series')->exists());
     }
 
-    public function test_pos_menampilkan_sambal_sebagai_menu_terpisah(): void
+    public function test_varian_hot_ice_hanya_untuk_menu_yang_tercantum(): void
+    {
+        $this->seed(MenuSeeder::class);
+
+        foreach ([
+            ['Amer', 21000],
+            ['Latte', 23000],
+            ['Capuccino', 23000],
+            ['Choba', 22000],
+            ['Maba', 27000],
+        ] as [$name, $price]) {
+            $item = MenuItem::where('name', $name)->firstOrFail();
+            $variants = $item->variants()->orderBy('name')->get();
+
+            $this->assertSame(['Hot', 'Ice'], $variants->pluck('name')->all(), $name);
+            $this->assertSame([$price, $price], $variants->pluck('price')->all(), $name);
+        }
+
+        foreach (['Magic', 'Chore', 'Pisang Goreng'] as $name) {
+            $item = MenuItem::where('name', $name)->firstOrFail();
+
+            $this->assertSame(0, $item->variants()->count(), $name);
+        }
+    }
+
+    public function test_pos_menampilkan_menu_komiu(): void
     {
         $this->seed(MenuSeeder::class);
 
@@ -46,13 +101,20 @@ class MenuSeederTest extends TestCase
 
         $response->assertOk();
 
-        $sambal = collect($response->viewData('menu'))->firstWhere('name', 'Sambal');
+        $menu = collect($response->viewData('menu'));
 
-        $this->assertNotNull($sambal);
-        $this->assertEqualsCanonicalizing(
-            ['Sambal Terasi', 'Sambal Dadak', 'Sambal Matah'],
-            collect($sambal['items'])->pluck('name')->all()
-        );
-        $this->assertSame([5000, 5000, 5000], collect($sambal['items'])->pluck('price')->all());
+        $coffee = $menu->firstWhere('name', 'Coffee Signature');
+        $this->assertNotNull($coffee);
+        $this->assertContains('Kopi Kalcer', collect($coffee['items'])->pluck('name')->all());
+
+        $blackWhite = $menu->firstWhere('name', 'Black & White Based');
+        $this->assertNotNull($blackWhite);
+        $this->assertContains('Amer', collect($blackWhite['items'])->pluck('name')->all());
+
+        $allNames = $menu->flatMap(fn ($category) => collect($category['items'])->pluck('name'))->all();
+
+        $this->assertNotContains('Steak', $allNames);
+        $this->assertNotContains('Air Mineral', $allNames);
+        $this->assertNotContains('Chiken Teriyaki', $allNames);
     }
 }

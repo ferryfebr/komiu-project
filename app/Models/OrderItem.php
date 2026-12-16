@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderItem extends Model
 {
@@ -16,7 +17,7 @@ class OrderItem extends Model
         'unit_hpp',
         'qty',
         'note',
-        'portion',
+        'consumption',
         'batch_no',
         'status',
         'void_reason',
@@ -29,6 +30,7 @@ class OrderItem extends Model
             'unit_price' => 'integer',
             'unit_hpp' => 'integer',
             'qty' => 'integer',
+            'consumption' => 'array',
             'batch_no' => 'integer',
         ];
     }
@@ -46,6 +48,11 @@ class OrderItem extends Model
     public function variant(): BelongsTo
     {
         return $this->belongsTo(MenuItemVariant::class, 'variant_id');
+    }
+
+    public function modifiers(): HasMany
+    {
+        return $this->hasMany(OrderItemModifier::class);
     }
 
     public function lineTotal(): int

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -40,18 +41,51 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'password' => 'hashed',
+            'role' => Role::class,
             'is_active' => 'boolean',
         ];
     }
 
     public function isOwner(): bool
     {
-        return $this->role === 'owner';
+        return $this->role === Role::Owner;
     }
 
     public function isKasir(): bool
     {
-        return $this->role === 'kasir';
+        return $this->role === Role::Kasir;
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return $this->role === Role::SuperAdmin;
+    }
+
+    public function isSpv(): bool
+    {
+        return $this->role === Role::Spv;
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        $map = config('permissions.map', []);
+        $roles = $map[$permission] ?? [];
+
+        return in_array($this->role?->value, $roles, true);
+    }
+
+    /**
+     * @param  array<int, string>  $permissions
+     */
+    public function hasAnyPermission(array $permissions): bool
+    {
+        foreach ($permissions as $permission) {
+            if ($this->hasPermission($permission)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function shifts()
