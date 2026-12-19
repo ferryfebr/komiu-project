@@ -70,8 +70,35 @@ class Printer extends Model
             ->first();
     }
 
+    public static function bar(): ?self
+    {
+        return static::where('is_backup', false)
+            ->where('is_active', true)
+            ->where('station', 'bar')
+            ->first();
+    }
+
+    public static function forStation(string $station): ?self
+    {
+        return match ($station) {
+            'cashier' => static::cashier(),
+            'bar' => static::bar(),
+            default => static::kitchen(),
+        };
+    }
+
     public function isCashier(): bool
     {
         return $this->station === 'cashier';
+    }
+
+    public function stationLabel(): string
+    {
+        return match ($this->station) {
+            'cashier' => 'Kasir',
+            'kitchen' => 'Kitchen',
+            'bar' => 'Bar',
+            default => ucfirst((string) $this->station),
+        };
     }
 }

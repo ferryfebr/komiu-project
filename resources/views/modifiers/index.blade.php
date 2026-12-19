@@ -1,12 +1,12 @@
 @extends('layouts.app')
 
-@section('title', 'Pilihan Tambahan - Komiu Project')
+@section('title', 'Opsi Menu - Komiu Project')
 
 @section('content')
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="font-display text-[28px] font-semibold text-espresso">Pilihan tambahan</h1>
-            <p class="mt-1 text-sm text-ink-soft">Pertanyaan yang muncul saat kasir memilih menu, misalnya level gula atau tambahan shot.</p>
+            <h1 class="font-display text-[28px] font-semibold text-espresso">Opsi Menu</h1>
+            <p class="mt-1 text-sm text-ink-soft">Opsi cepat yang muncul saat pelanggan memesan menu, misalnya level gula, level es, atau topping. Menu tambahan seperti extra shot / susu almond ada di kategori Additional.</p>
         </div>
     </div>
 
@@ -15,7 +15,7 @@
         <ol class="mt-1 list-decimal space-y-1 pl-5">
             <li>Buat kelompok, misalnya Gula atau Es.</li>
             <li>Tambah pilihan di dalamnya, misalnya Normal, Less Sugar, No Sugar.</li>
-            <li>Pasang ke menu lewat Menu → Resep.</li>
+            <li>Pasang opsi ke menu lewat halaman Menu &rarr; Resep.</li>
         </ol>
     </div>
 
@@ -76,7 +76,7 @@
                             @if ($group->is_required)<span class="badge badge-warning">Wajib dipilih</span>@endif
                             <span class="badge {{ $group->is_active ? 'badge-success' : 'badge-danger' }}">{{ $group->is_active ? 'Aktif' : 'Nonaktif' }}</span>
                         </div>
-                        <p class="mt-1 text-[12px] text-ink-soft">{{ $group->selection === 'single' ? 'Hanya boleh pilih satu' : 'Boleh pilih lebih dari satu' }}{{ $group->max_select ? ' · maks. '.$group->max_select : '' }}</p>
+                        <p class="mt-1 text-[12px] text-ink-soft">{{ $group->selection === 'single' ? 'Hanya boleh pilih satu' : 'Boleh pilih lebih dari satu' }}{{ $group->max_select ? ' - maks. '.$group->max_select : '' }}</p>
                     </div>
                     <span class="flex shrink-0 items-center gap-1 text-sm font-medium text-walnut">Kelola <x-icon name="chevron-right" :size="16" /></span>
                 </summary>
@@ -85,7 +85,7 @@
                     <div class="flex flex-wrap gap-2">
                         <details class="text-left">
                             <summary class="btn btn-secondary btn-sm inline-flex cursor-pointer">Edit kelompok</summary>
-                            <form method="POST" action="{{ route('modifiers.group.update', $group) }}" class="mt-2 w-80 space-y-2 rounded-lg border border-line bg-white p-3">
+                            <form method="POST" action="{{ route('modifiers.group.update', $group) }}" class="mt-2 w-80 space-y-2 rounded-lg border border-line bg-paper p-3">
                                 @csrf
                                 @method('PUT')
                                 <div>
@@ -123,7 +123,7 @@
                         </form>
                     </div>
 
-                    <div class="divide-y divide-line rounded-lg border border-line bg-white">
+                    <div class="divide-y divide-line rounded-lg border border-line bg-paper">
                         @forelse ($group->options as $option)
                             <div class="flex flex-wrap items-start justify-between gap-3 px-3 py-2">
                                 <div class="min-w-0">
@@ -174,7 +174,7 @@
                                             <p class="text-[12px] text-ink-soft">Opsional. Atur pengaruh pilihan ini ke pemakaian bahan.</p>
 
                                             @forelse ($option->effects as $effect)
-                                                <div class="flex items-center justify-between gap-2 rounded-md bg-white px-2 py-1 text-[12px]">
+                                                <div class="flex items-center justify-between gap-2 rounded-md bg-paper px-2 py-1 text-[12px]">
                                                     <span class="text-espresso">
                                                         @if ($effect->mode === 'multiply')
                                                             Ubah jumlah {{ $effect->target_tag ? 'bahan berpenanda '.$effect->target_tag : 'bahan '.$effect->targetIngredient?->name }} menjadi {{ $effect->value }}%
@@ -282,7 +282,7 @@
         @empty
             <div class="card p-8 text-center text-ink-soft">
                 <p class="font-medium text-espresso">Belum ada kelompok pilihan.</p>
-                <p class="mt-1 text-sm">Mulai dengan tombol “Buat kelompok pilihan” di atas.</p>
+                <p class="mt-1 text-sm">Mulai dengan tombol "Buat kelompok pilihan" di atas.</p>
             </div>
         @endforelse
     </div>

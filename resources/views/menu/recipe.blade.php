@@ -127,8 +127,8 @@
 
         <div class="card p-4">
             <div>
-                <h2 class="text-base font-semibold text-espresso">Pilihan tambahan untuk menu</h2>
-                <p class="text-[13px] text-ink-soft">Pilih pilihan tambahan yang muncul saat menu ini dijual. Batasi ukuran bila perlu.</p>
+                <h2 class="text-base font-semibold text-espresso">Opsi menu untuk item ini</h2>
+                <p class="text-[13px] text-ink-soft">Pilih opsi cepat yang muncul saat menu ini dipesan (mis. level gula, es, topping). Batasi ukuran bila perlu.</p>
             </div>
             <div class="mt-3 space-y-3">
                 @forelse ($groups as $group)
@@ -136,7 +136,7 @@
                         $link = $links->get($group->id);
                         $selectedVariants = collect($link?->variant_ids ?? [])->map(fn ($id) => (int) $id)->all();
                     @endphp
-                    <div class="rounded-lg border border-line bg-white p-3">
+                    <div class="rounded-lg border border-line bg-paper p-3">
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <label class="flex items-center gap-2 text-sm font-medium text-espresso">
                                 <input type="checkbox" name="groups[]" value="{{ $group->id }}" @checked($link) class="h-4 w-4 rounded border-walnut">

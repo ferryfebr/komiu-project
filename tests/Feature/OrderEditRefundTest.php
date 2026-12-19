@@ -29,7 +29,7 @@ class OrderEditRefundTest extends TestCase
         parent::setUp();
 
         Printer::create(['name' => 'Printer Kasir', 'station' => 'cashier', 'ip' => '192.168.1.10', 'paper_width_mm' => 58]);
-        Printer::create(['name' => 'Printer Dapur', 'station' => 'kitchen', 'ip' => '192.168.1.11', 'paper_width_mm' => 80]);
+        Printer::create(['name' => 'Printer Dapur', 'station' => 'kitchen', 'ip' => '192.168.1.11', 'paper_width_mm' => 58]);
 
         $foodCategory = Category::create(['name' => 'Makanan']);
         $drinkCategory = Category::create(['name' => 'Minuman']);
@@ -214,6 +214,37 @@ class OrderEditRefundTest extends TestCase
         // Refund sebagai laporan saja, tidak mencetak tiket batal.
         $this->assertSame($jobsBefore, $order->printJobs()->count());
         $this->assertDatabaseMissing('print_jobs', ['order_id' => $order->id, 'type' => 'void']);
+    }
+
+    public function test_refund_selalu_dicatat_tunai_walau_pembayaran_awal_qris(): void
+    {
+        $this->actingAs($this->kasir)->postJson('/pos/order', [
+            'idempotency_key' => 'paid-qris-'.uniqid(),
+            'type' => 'takeaway',
+            'queue_no' => '9',
+            'customer_name' => 'Siti',
+            'pay' => true,
+            'method' => 'qris',
+            'items' => [['menu_item_id' => $this->food->id, 'qty' => 2]],
+        ])->assertOk();
+
+        $order = Order::latest('id')->firstOrFail();
+        $item = $order->items()->where('status', 'active')->firstOrFail();
+
+        $this->actingAs($this->kasir)->post("/orders/{$order->id}/refund", [
+            'reason' => 'Salah input menu',
+            'items' => [['id' => $item->id, 'qty' => 1]],
+        ])->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, 'kas keluar tunai'));
+
+        $this->assertDatabaseHas('order_refunds', [
+            'order_id' => $order->id,
+            'amount' => 28000,
+            'method' => 'cash',
+        ]);
+        $this->assertDatabaseHas('payments', ['order_id' => $order->id, 'method' => 'qris']);
+        $this->assertSame(28000, (int) $order->fresh()->refund_total);
     }
 
     public function test_refund_ditolak_bila_shift_transaksi_sudah_ditutup(): void

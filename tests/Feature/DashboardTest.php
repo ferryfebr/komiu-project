@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\DailySummary;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Shift;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -122,22 +123,60 @@ class DashboardTest extends TestCase
         $this->assertTrue((bool) DailySummary::where('date', now()->toDateString())->first()->sealed);
     }
 
-    public function test_kasir_tidak_bisa_melihat_omset_rentang_tanggal_dan_all_time(): void
+    public function test_dashboard_menampilkan_pemasukan_per_metode_pembayaran(): void
+    {
+        $kasir = User::create(['name' => 'Kasir Metode', 'username' => 'kasirmetode', 'password' => 'password123', 'role' => 'kasir']);
+        $shift = Shift::create(['user_id' => $kasir->id, 'opening_cash' => 0, 'opened_at' => now()]);
+
+        $methods = ['cash' => 30000, 'qris' => 20000, 'transfer' => 15000, 'debit' => 10000];
+        foreach ($methods as $method => $amount) {
+            $order = Order::create([
+                'order_no' => 'A-METHOD-'.$method,
+                'type' => 'takeaway',
+                'status' => 'paid',
+                'subtotal' => $amount,
+                'total' => $amount,
+                'cashier_id' => $kasir->id,
+                'shift_id' => $shift->id,
+                'idempotency_key' => 'method-'.$method,
+                'opened_at' => now(),
+                'paid_at' => now(),
+            ]);
+
+            Payment::create([
+                'order_id' => $order->id,
+                'method' => $method,
+                'amount' => $amount,
+                'received_by' => $kasir->id,
+                'paid_at' => now(),
+            ]);
+        }
+
+        $this->actingAs($this->owner)
+            ->get(route('dashboard', ['range' => 'today']))
+            ->assertOk()
+            ->assertSee('Pemasukan per metode pembayaran')
+            ->assertSee('Tunai')
+            ->assertSee('QRIS')
+            ->assertSee('Transfer')
+            ->assertSee('Debit')
+            ->assertSee('Rp30.000')
+            ->assertSee('Rp20.000')
+            ->assertSee('Rp15.000')
+            ->assertSee('Rp10.000');
+    }
+
+    public function test_kasir_tidak_bisa_melihat_dashboard_rentang_tanggal_dan_all_time(): void
     {
         $this->actingAs($this->kasir)
             ->get(route('dashboard', ['range' => 'all']))
-            ->assertOk()
-            ->assertDontSee('125.000')
-            ->assertDontSee('Semua waktu')
-            ->assertDontSee('7 hari terakhir')
-            ->assertSee('Ringkasan kasir hanya menampilkan omset hari ini.');
+            ->assertForbidden();
 
         $this->actingAs($this->kasir)
             ->get(route('dashboard', [
                 'from' => now()->subDays(7)->toDateString(),
                 'to' => now()->toDateString(),
             ]))
-            ->assertOk()
-            ->assertDontSee('125.000');
+            ->assertForbidden();
     }
 }

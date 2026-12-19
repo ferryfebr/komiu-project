@@ -22,6 +22,8 @@ class OrderEditService
         private readonly ModifierResolver $modifiers,
         private readonly RecipeConsumptionService $consumption,
         private readonly HppCalculator $hpp,
+        private readonly DiscountService $discount,
+        private readonly CashService $cash,
     ) {}
 
     /**
@@ -29,7 +31,7 @@ class OrderEditService
      *
      * @param  array<int, array{id?:?int, menu_item_id?:?int, variant_id?:?int, qty?:int, note?:?string, option_ids?:array<int, int>}>  $lines
      */
-    public function syncOpenOrder(Order $order, User $user, array $lines): Order
+    public function syncOpenOrder(Order $order, User $user, array $lines, array $discountPayload = []): Order
     {
         if (! $order->isOpen()) {
             throw ValidationException::withMessages(['order' => 'Order ini tidak berstatus terbuka.']);
@@ -37,7 +39,7 @@ class OrderEditService
 
         $this->assertShiftRunning($order);
 
-        $order = DB::transaction(function () use ($order, $user, $lines) {
+        $order = DB::transaction(function () use ($order, $user, $lines, $discountPayload) {
             $locked = Order::with(['items.modifiers'])->lockForUpdate()->findOrFail($order->id);
             $existing = $locked->items->keyBy('id');
             $submittedIds = [];
@@ -70,6 +72,22 @@ class OrderEditService
                     $optionIdsProvided = array_key_exists('option_ids', $row);
                     $variantProvided = array_key_exists('variant_id', $row);
 
+                    $oldService = $item->service_type ?: $locked->type;
+                    $newService = array_key_exists('service_type', $row) && in_array($row['service_type'], ['dine-in', 'takeaway'], true)
+                        ? $row['service_type']
+                        : $oldService;
+                    $serviceChanged = $newService !== $oldService;
+
+                    if ($serviceChanged) {
+                        $item->update(['service_type' => $newService]);
+                        $serviceItem = $item->replicate(['id']);
+                        $serviceItem->service_type = $newService;
+                        $serviceItem->kitchen_label = 'PERUBAHAN';
+                        $serviceItem->setRelation('modifiers', $item->modifiers);
+                        $printItems[] = $serviceItem;
+                        $hasPrint = true;
+                    }
+
                     if ($optionIdsProvided || $variantProvided) {
                         $oldOptionIds = $item->modifiers
                             ->pluck('option_id')
@@ -101,6 +119,7 @@ class OrderEditService
                                 'unit_price' => $config['unit_price'],
                                 'unit_hpp' => $config['unit_hpp'],
                                 'qty' => $qty,
+                                'service_type' => $newService,
                                 'note' => $note,
                                 'consumption' => $config['consumption'] === [] ? null : $config['consumption'],
                             ]);
@@ -178,7 +197,8 @@ class OrderEditService
             }
 
             $subtotal = (int) $active->sum(fn (OrderItem $item) => $item->lineTotal());
-            $locked->update(['subtotal' => $subtotal, 'total' => $subtotal]);
+            $settings = $this->discount->extract($discountPayload, $locked, $user);
+            $locked->update($this->discount->orderAttributes($settings, $subtotal));
             $locked->load(['items', 'cashier']);
 
             if ($hasPrint && $printItems !== []) {
@@ -253,6 +273,7 @@ class OrderEditService
                         'order_id' => $locked->id,
                         'order_item_id' => $item->id,
                         'amount' => $amount,
+                        'method' => 'cash',
                         'hpp' => $hppAmount,
                         'qty' => $removed,
                         'reason' => $reason,
@@ -296,6 +317,15 @@ class OrderEditService
                 }
 
                 DailySummary::applyRefund($locked, $refundTotal, $delta, $refundHpp);
+
+                $this->cash->recordOut(
+                    $refundTotal,
+                    'Refund',
+                    'Refund '.$locked->order_no.': '.$reason,
+                    $user,
+                    'order',
+                    $locked->id,
+                );
             }
 
             return $locked->fresh(['items', 'payments', 'cashier', 'refunds']);
@@ -337,6 +367,9 @@ class OrderEditService
             'unit_price' => $config['unit_price'],
             'unit_hpp' => $config['unit_hpp'],
             'qty' => $qty,
+            'service_type' => in_array($row['service_type'] ?? null, ['dine-in', 'takeaway'], true)
+                ? $row['service_type']
+                : ($order->type ?: 'dine-in'),
             'note' => $note,
             'consumption' => $config['consumption'] === [] ? null : $config['consumption'],
             'batch_no' => $batchNo,
@@ -355,12 +388,12 @@ class OrderEditService
      */
     private function resolveConfig(array $row, int|string|null $menuItemId): array
     {
-        $menu = MenuItem::with('variants')->lockForUpdate()->find($menuItemId);
+        $menu = MenuItem::with(['variants', 'discount'])->lockForUpdate()->find($menuItemId);
         if (! $menu || ! $menu->is_available || ($menu->track_stock && $menu->stock_qty <= 0)) {
             throw ValidationException::withMessages(['items' => 'Ada item yang tidak tersedia.']);
         }
 
-        $unitPrice = (int) $menu->price;
+        $unitPrice = $menu->discount ? $menu->discount->applyTo((int) $menu->price) : (int) $menu->price;
         $unitHpp = $menu->hpp;
         $name = $menu->name;
         $variant = null;
@@ -370,7 +403,7 @@ class OrderEditService
             if (! $variant || ! $variant->is_available) {
                 throw ValidationException::withMessages(['items' => 'Varian item tidak tersedia.']);
             }
-            $unitPrice = (int) $variant->price;
+            $unitPrice = $menu->discount ? $menu->discount->applyTo((int) $variant->price) : (int) $variant->price;
             $unitHpp = $variant->hpp ?? $menu->hpp;
             $name .= ' - '.$variant->name;
         }

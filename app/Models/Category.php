@@ -11,8 +11,15 @@ class Category extends Model
 {
     use SoftDeletes;
 
+    public const STATIONS = ['bar', 'kitchen'];
+
+    public const BAR_CATEGORIES = ['Minuman', 'Bakery', 'Additional', 'Dessert'];
+
+    public const KITCHEN_CATEGORIES = ['Makanan Berat', 'Cemilan'];
+
     protected $fillable = [
         'name',
+        'station',
         'printer_id',
         'sort_order',
         'is_active',
@@ -24,6 +31,15 @@ class Category extends Model
             'is_active' => 'boolean',
             'sort_order' => 'integer',
         ];
+    }
+
+    public function stationLabel(): string
+    {
+        return match ($this->station) {
+            'bar' => 'Bar',
+            'kitchen' => 'Kitchen',
+            default => ucfirst((string) $this->station),
+        };
     }
 
     public function printer(): BelongsTo

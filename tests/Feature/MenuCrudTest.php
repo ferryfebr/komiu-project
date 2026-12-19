@@ -36,6 +36,29 @@ class MenuCrudTest extends TestCase
         $this->assertDatabaseHas('categories', ['name' => 'Snack']);
     }
 
+    public function test_station_kategori_tersimpan_dan_default_kitchen(): void
+    {
+        $this->actingAs($this->owner)
+            ->post(route('menu.category'), ['name' => 'Minuman', 'station' => 'bar', 'sort_order' => 1])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('categories', ['name' => 'Minuman', 'station' => 'bar']);
+
+        $this->actingAs($this->owner)
+            ->post(route('menu.category'), ['name' => 'Cemilan'])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('categories', ['name' => 'Cemilan', 'station' => 'kitchen']);
+
+        $category = Category::where('name', 'Minuman')->firstOrFail();
+
+        $this->actingAs($this->owner)
+            ->put(route('menu.category.update', $category), ['name' => 'Minuman', 'station' => 'kitchen'])
+            ->assertRedirect();
+
+        $this->assertSame('kitchen', $category->fresh()->station);
+    }
+
     public function test_owner_membuat_menu_dengan_varian(): void
     {
         $this->actingAs($this->owner)->post(route('menu.item'), [

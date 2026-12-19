@@ -49,7 +49,6 @@ class AutoCleanTest extends TestCase
 
     public function test_log_aktivitas_dipangkas_sesuai_batas(): void
     {
-        
 
         for ($i = 1; $i <= 8; $i++) {
             ActivityLog::create(['action' => 'test', 'description' => 'log '.$i]);
@@ -73,8 +72,6 @@ class AutoCleanTest extends TestCase
 
         app(StorageGuard::class)->archiveDailySummaries(30);
 
-        
-
         $removed = app(StorageGuard::class)->trimOrders(1);
 
         $this->assertSame(1, $removed);
@@ -95,7 +92,7 @@ class AutoCleanTest extends TestCase
         $this->makePaidOrder('A-TEST-2', now()->subDays(3), 50000);
 
         app(StorageGuard::class)->archiveDailySummaries(30);
-        
+
         app(StorageGuard::class)->trimOrders(1);
 
         $this->actingAs($this->owner)

@@ -7,6 +7,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Hash;
 
 class User extends Authenticatable
 {
@@ -64,6 +65,39 @@ class User extends Authenticatable
     public function isSpv(): bool
     {
         return $this->role === Role::Spv;
+    }
+
+    public function isKitchen(): bool
+    {
+        return $this->role === Role::Kitchen;
+    }
+
+    public function isBar(): bool
+    {
+        return $this->role === Role::Bar;
+    }
+
+    /**
+     * Apakah akun ini masuk dengan grid profil + PIN 6 digit.
+     */
+    public function usesProfilePin(): bool
+    {
+        return (bool) $this->role?->usesProfilePin();
+    }
+
+    public function hasPin(): bool
+    {
+        return filled($this->pin_hash);
+    }
+
+    public function setPin(string $pin): void
+    {
+        $this->pin_hash = Hash::make($pin);
+    }
+
+    public function verifyPin(string $pin): bool
+    {
+        return $this->hasPin() && Hash::check($pin, $this->pin_hash);
     }
 
     public function hasPermission(string $permission): bool

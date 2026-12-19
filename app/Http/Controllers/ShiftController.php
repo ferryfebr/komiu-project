@@ -21,6 +21,14 @@ class ShiftController extends Controller
         $active = $user->activeShift();
         $canViewAllShifts = $user->hasPermission('shift.view_all');
 
+        $openShifts = Shift::query()
+            ->with('user')
+            ->whereNull('closed_at')
+            ->latest('opened_at')
+            ->get();
+        $otherOpenShifts = $openShifts->filter(fn (Shift $shift) => (int) $shift->user_id !== (int) $user->id)->values();
+        $blockingShift = ! $active ? $otherOpenShifts->first() : null;
+
         $historyQuery = Shift::query()->with('user');
 
         if ($canViewAllShifts) {
@@ -49,7 +57,9 @@ class ShiftController extends Controller
                 ->sum('payments.amount');
         }
 
-        return view('shift.index', compact('active', 'history', 'cashIn', 'cashiers', 'canViewAllShifts'));
+        return view('shift.index', compact(
+            'active', 'history', 'cashIn', 'cashiers', 'canViewAllShifts', 'otherOpenShifts', 'blockingShift'
+        ));
     }
 
     public function export(Request $request): StreamedResponse
@@ -100,6 +110,23 @@ class ShiftController extends Controller
             return back()->withErrors(['shift' => 'Masih ada shift aktif. Tutup dulu shift sebelumnya.']);
         }
 
+        $otherOpen = Shift::query()
+            ->with('user')
+            ->whereNull('closed_at')
+            ->where('user_id', '!=', $request->user()->id)
+            ->latest('opened_at')
+            ->first();
+
+        if ($otherOpen) {
+            $owner = $otherOpen->user?->name ?? 'pengguna lain';
+            $message = "Shift sedang dibuka oleh {$owner} sejak {$otherOpen->opened_at->format('d/m/Y H:i')} dan belum ditutup. "
+                .($request->user()->hasPermission('shift.view_all')
+                    ? 'Tutup shift tersebut terlebih dahulu dari halaman ini.'
+                    : 'Minta owner/SPV menutup shift tersebut terlebih dahulu.');
+
+            return back()->withErrors(['shift' => $message]);
+        }
+
         Shift::create([
             'user_id' => $request->user()->id,
             'opening_cash' => $data['opening_cash'],
@@ -147,5 +174,53 @@ class ShiftController extends Controller
         ActivityLogger::log('shift_closed', 'Shift ditutup. Selisih Rp'.number_format($closing - $expected, 0, ',', '.'), $shift);
 
         return back()->with('success', 'Shift ditutup. Selisih kas Rp'.number_format($closing - $expected, 0, ',', '.').'.');
+    }
+
+    /**
+     * Owner/SPV menutup shift milik kasir lain yang masih terbuka.
+     */
+    public function closeOther(Request $request, Shift $shift): RedirectResponse
+    {
+        $data = $request->validate([
+            'closing_cash' => ['required', 'integer', 'min:0', 'max:100000000'],
+        ]);
+
+        $shift->loadMissing('user');
+
+        if ($shift->closed_at !== null) {
+            return back()->withErrors(['shift' => 'Shift ini sudah ditutup.']);
+        }
+
+        $openOrders = $shift->orders()->where('status', 'open')->count();
+        if ($openOrders > 0) {
+            return back()->withErrors(['shift' => "Masih ada {$openOrders} order terbuka pada shift ini. Selesaikan dulu semua open bill sebelum menutup shift."]);
+        }
+
+        $cashIn = (int) Payment::query()
+            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->where('orders.shift_id', $shift->id)
+            ->where('orders.status', 'paid')
+            ->where('payments.method', 'cash')
+            ->sum('payments.amount');
+
+        $expected = (int) $shift->opening_cash + $cashIn;
+        $closing = (int) $data['closing_cash'];
+        $ownerName = $shift->user?->name ?? 'Kasir';
+
+        $shift->update([
+            'expected_cash' => $expected,
+            'closing_cash' => $closing,
+            'variance' => $closing - $expected,
+            'closed_at' => now(),
+            'closed_approved_by' => $request->user()->id,
+        ]);
+
+        ActivityLogger::log(
+            'shift_closed_other',
+            "Shift {$ownerName} ditutup oleh {$request->user()->name}. Selisih Rp".number_format($closing - $expected, 0, ',', '.'),
+            $shift
+        );
+
+        return back()->with('success', "Shift {$ownerName} ditutup. Selisih kas Rp".number_format($closing - $expected, 0, ',', '.').'.');
     }
 }

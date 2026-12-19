@@ -16,8 +16,8 @@
 
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="font-display text-[28px] font-semibold text-espresso">Pesanan</h1>
-            <p class="mt-1 text-sm text-ink-soft">Order terbuka dan riwayat transaksi.</p>
+            <h1 class="font-display text-[28px] font-semibold text-espresso">Open Bill</h1>
+            <p class="mt-1 text-sm text-ink-soft">Daftar open bill yang belum dibayar dan riwayat transaksi terbaru.</p>
         </div>
         <div class="flex items-center gap-2">
             @if ($failedJobs > 0)
@@ -40,7 +40,7 @@
                         </div>
                         <p class="mt-1 text-[13px] text-ink-soft">
                             {{ $order->order_no }}
-                            · {{ $order->type === 'dine-in' ? 'Dine-in' : 'Takeaway' }}
+                            - {{ $order->type === 'dine-in' ? 'Dine-in' : 'Takeaway' }}
                             {{ $order->table_label ? '- Meja '.$order->table_label : '' }}
                             {{ $order->queue_no ? '- Antrian '.$order->queue_no : '' }}
                             - {{ $order->opened_at->format('H:i') }}
@@ -85,12 +85,16 @@
                             'label' => $order->table_label ?: $order->queue_no,
                             'customer' => $order->customer_name ?: '',
                             'cashier' => $order->cashier?->name ?: '-',
+                            'subtotal' => (int) $order->subtotal,
+                            'discount_amount' => (int) $order->discount_amount,
+                            'discount_reason' => $order->discount_reason,
                             'total' => (int) $order->total,
                             'qty_total' => (int) $order->items->sum('qty'),
                             'lines' => $order->items->map(fn ($item) => [
                                 'qty' => (int) $item->qty,
                                 'name' => $item->name_snapshot,
                                 'price' => (int) $item->unit_price,
+                                'service_type' => $item->service_type ?: $order->type,
                                 'note' => $item->note,
                                 'modifiers' => $item->modifiers->map(fn ($modifier) => [
                                     'short_label' => $modifier->short_label,
@@ -111,7 +115,7 @@
                 </div>
 
                 <div class="mt-2">
-                    <details class="rounded-lg border border-line bg-white p-3">
+                    <details class="rounded-lg border border-line bg-paper p-3">
                         <summary class="cursor-pointer text-sm font-medium text-danger">Batalkan</summary>
                         <form method="POST" action="{{ route('orders.void', $order) }}" class="mt-3 space-y-2">
                             @csrf
@@ -177,7 +181,7 @@
         </table>
     </div>
 
-    <div id="order-pay-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-espresso/40 px-4">
+    <div id="order-pay-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-night/70 px-4">
         <div class="w-full max-w-md rounded-xl bg-paper p-5 shadow-xl">
             <div class="flex items-start justify-between">
                 <div>
@@ -189,9 +193,9 @@
 
             <div class="mt-4 grid grid-cols-4 gap-2">
                 <button type="button" data-order-method="cash" class="rounded-lg border border-walnut bg-sand px-2 py-2 text-[13px] font-medium text-espresso">Tunai</button>
-                <button type="button" data-order-method="qris" class="rounded-lg border border-line bg-white px-2 py-2 text-[13px] font-medium text-espresso">QRIS</button>
-                <button type="button" data-order-method="card" class="rounded-lg border border-line bg-white px-2 py-2 text-[13px] font-medium text-espresso">Kartu</button>
-                <button type="button" data-order-method="transfer" class="rounded-lg border border-line bg-white px-2 py-2 text-[13px] font-medium text-espresso">Transfer</button>
+                <button type="button" data-order-method="qris" class="rounded-lg border border-line bg-paper px-2 py-2 text-[13px] font-medium text-espresso">QRIS</button>
+                <button type="button" data-order-method="debit" class="rounded-lg border border-line bg-paper px-2 py-2 text-[13px] font-medium text-espresso">Debit</button>
+                <button type="button" data-order-method="transfer" class="rounded-lg border border-line bg-paper px-2 py-2 text-[13px] font-medium text-espresso">Transfer</button>
             </div>
 
             <div id="order-cash-section" class="mt-4">
@@ -211,7 +215,7 @@
 
             <div id="order-qris-section" class="mt-4" hidden>
                 @if ($qrisImage)
-                    <div class="rounded-lg border border-line bg-white p-3 text-center">
+                    <div class="rounded-lg border border-line bg-paper p-3 text-center">
                         <img src="{{ $qrisImage }}" alt="Gambar QRIS" class="mx-auto max-h-64 w-auto object-contain">
                         <p class="mt-2 text-[12px] text-ink-soft">Pindai gambar QRIS untuk membayar.</p>
                     </div>
@@ -229,7 +233,7 @@
         </div>
     </div>
 
-    <div id="order-receipt-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-espresso/40 px-4">
+    <div id="order-receipt-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-night/70 px-4">
         <div class="w-full max-w-sm rounded-xl bg-paper p-5 shadow-xl">
             <div class="flex items-start justify-between">
                 <div>
@@ -239,14 +243,14 @@
                 <button type="button" data-order-preview-close class="text-ink-soft hover:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>
             </div>
 
-            <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-dashed border-line bg-white px-3 py-4">
+            <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-[#d1d5db] bg-white px-3 py-4 text-[#111827]">
                 <div class="mx-auto w-full max-w-[320px]">
                     <img id="order-receipt-logo" src="{{ asset('komiu-logo-print.png') }}?v={{ filemtime(public_path('komiu-logo-print.png')) }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain" />
-                    <pre id="order-receipt-preview" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-espresso"></pre>
-                    <div class="mt-2 flex items-center gap-2 text-[10px] text-ink-soft/70">
-                        <span class="h-px flex-1 border-t border-dashed border-line"></span>
+                    <pre id="order-receipt-preview" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-[#111827]"></pre>
+                    <div class="mt-2 flex items-center gap-2 text-[10px] text-gray-500">
+                        <span class="h-px flex-1 border-t border-dashed border-gray-300"></span>
                         potong di sini
-                        <span class="h-px flex-1 border-t border-dashed border-line"></span>
+                        <span class="h-px flex-1 border-t border-dashed border-gray-300"></span>
                     </div>
                 </div>
             </div>

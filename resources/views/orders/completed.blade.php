@@ -75,7 +75,7 @@
             <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 @foreach ($methodSummary as $methodRow)
                     <div class="rounded-lg border border-line bg-ivory px-3 py-2">
-                        <p class="text-[12px] text-ink-soft">{{ \App\Models\Payment::methodLabel($methodRow->method) }} · {{ number_format($methodRow->trx_count, 0, ',', '.') }} transaksi</p>
+                        <p class="text-[12px] text-ink-soft">{{ \App\Models\Payment::methodLabel($methodRow->method) }} - {{ number_format($methodRow->trx_count, 0, ',', '.') }} transaksi</p>
                         <p class="tnum mt-0.5 text-lg font-semibold text-espresso">Rp{{ number_format((int) $methodRow->total, 0, ',', '.') }}</p>
                     </div>
                 @endforeach
@@ -161,18 +161,18 @@
     </div>
 
     @foreach ($orders as $order)
-        <div id="order-detail-{{ $order->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-espresso/40 px-4">
+        <div id="order-detail-{{ $order->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-night/70 px-4">
             <div class="w-full max-w-md rounded-xl bg-paper p-5 shadow-xl">
                 <div class="flex items-start justify-between">
                     <div>
                         <h3 class="text-base font-semibold text-espresso">Detail Pesanan</h3>
-                        <p class="text-sm text-ink-soft">{{ $order->customer_name ?: $order->order_no }} · {{ $order->order_no }}</p>
+                        <p class="text-sm text-ink-soft">{{ $order->customer_name ?: $order->order_no }} - {{ $order->order_no }}</p>
                     </div>
                     <button type="button" data-modal-close class="text-ink-soft hover:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>
                 </div>
                 <div class="mt-4 max-h-[60vh] space-y-2 overflow-y-auto">
                     @foreach ($order->items as $detailItem)
-                        <div class="flex items-start justify-between gap-2 rounded-lg border border-line bg-white px-3 py-2 text-[13px] {{ $detailItem->status !== 'active' ? 'text-ink-soft line-through' : 'text-espresso' }}">
+                        <div class="flex items-start justify-between gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-[13px] {{ $detailItem->status !== 'active' ? 'text-ink-soft line-through' : 'text-espresso' }}">
                             <div class="min-w-0">
                                 <p class="font-medium">{{ $detailItem->qty }} x {{ $detailItem->name_snapshot }}</p>
                                 @if ($detailItem->note)
@@ -187,10 +187,16 @@
                     @endforeach
                     @if ($order->refunds->isNotEmpty())
                         <div class="rounded-lg border border-line bg-ivory p-3 text-[12px]">
-                            <p class="font-semibold text-danger">Refund:</p>
+                            <p class="font-semibold text-danger">Refund (kas keluar tunai):</p>
                             @foreach ($order->refunds as $refund)
                                 <p class="text-ink-soft">Rp{{ number_format($refund->amount, 0, ',', '.') }} - {{ $refund->reason }}</p>
                             @endforeach
+                        </div>
+                    @endif
+                    @if ($order->discount_amount > 0)
+                        <div class="rounded-lg border border-line bg-ivory p-3 text-[12px] text-ink-soft">
+                            Diskon: <span class="font-semibold text-espresso">-Rp{{ number_format($order->discount_amount, 0, ',', '.') }}</span>
+                            @if ($order->discount_reason) - {{ $order->discount_reason }} @endif
                         </div>
                     @endif
                 </div>
@@ -204,18 +210,18 @@
 
         @php $activeItems = $order->items->where('status', 'active'); @endphp
         @if ($order->status === 'paid' && $order->shift && $order->shift->closed_at === null && $activeItems->isNotEmpty() && (auth()->user()->hasPermission('orders.view_all') || auth()->id() === $order->cashier_id))
-            <div id="order-refund-{{ $order->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-espresso/40 px-4">
+            <div id="order-refund-{{ $order->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-night/70 px-4">
                 <div class="w-full max-w-lg rounded-xl bg-paper p-5 shadow-xl">
                     <div class="flex items-start justify-between">
                         <div>
                             <h3 class="text-base font-semibold text-espresso">Edit / Refund</h3>
-                            <p class="text-sm text-ink-soft">{{ $order->customer_name ?: $order->order_no }} · {{ $order->order_no }}</p>
+                            <p class="text-sm text-ink-soft">{{ $order->customer_name ?: $order->order_no }} - {{ $order->order_no }}</p>
                         </div>
                         <button type="button" data-modal-close class="text-ink-soft hover:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>
                     </div>
                     <form method="POST" action="{{ route('orders.refund', $order) }}" class="mt-4 space-y-3">
                         @csrf
-                        <p class="text-[12px] leading-relaxed text-ink-soft">Kurangi jumlah yang dipesan dengan tombol - / +. Jumlah 0 berarti item dibatalkan. Refund dihitung otomatis.</p>
+                        <p class="text-[12px] leading-relaxed text-ink-soft">Kurangi jumlah yang dipesan dengan tombol - / +. Jumlah 0 berarti item dibatalkan. Refund selalu dicatat sebagai <span class="font-semibold text-espresso">kas keluar tunai</span> yang mengurangi kas hari ini, walaupun pembayaran awal non-tunai.</p>
                         <div class="max-h-[50vh] space-y-2 overflow-y-auto">
                             @foreach ($activeItems as $item)
                                 <div data-refund-row class="rounded-lg border border-line p-3 transition">

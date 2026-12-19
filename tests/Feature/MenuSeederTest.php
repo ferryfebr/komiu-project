@@ -18,31 +18,28 @@ class MenuSeederTest extends TestCase
     {
         $this->seed(MenuSeeder::class);
 
-        $this->assertSame(10, Category::count());
+        $this->assertSame(6, Category::count());
         $this->assertSame(83, MenuItem::count());
 
         $expectedCounts = [
-            'Coffee Signature' => 11,
-            'Black & White Based' => 4,
-            'Non Coffee & Tea Series' => 11,
-            'Mocktail' => 4,
-            'Nasi Goreng Series' => 8,
-            'Mie Series' => 13,
-            'Rice Bowl' => 8,
-            'Menu Sharing' => 12,
-            'Junks Food' => 6,
-            'Snacks' => 6,
+            'Minuman' => ['count' => 30, 'station' => 'bar'],
+            'Bakery' => ['count' => 0, 'station' => 'bar'],
+            'Additional' => ['count' => 0, 'station' => 'bar'],
+            'Dessert' => ['count' => 3, 'station' => 'bar'],
+            'Makanan Berat' => ['count' => 41, 'station' => 'kitchen'],
+            'Cemilan' => ['count' => 9, 'station' => 'kitchen'],
         ];
 
-        foreach ($expectedCounts as $categoryName => $count) {
+        foreach ($expectedCounts as $categoryName => $expected) {
             $category = Category::where('name', $categoryName)->firstOrFail();
 
             $this->assertTrue($category->is_active);
-            $this->assertSame($count, $category->menuItems()->count(), $categoryName);
+            $this->assertSame($expected['station'], $category->station, $categoryName);
+            $this->assertSame($expected['count'], $category->menuItems()->count(), $categoryName);
         }
 
-        $coffee = Category::where('name', 'Coffee Signature')->firstOrFail();
-        $kalcer = MenuItem::where('category_id', $coffee->id)->where('name', 'Kopi Kalcer')->firstOrFail();
+        $drinks = Category::where('name', 'Minuman')->firstOrFail();
+        $kalcer = MenuItem::where('category_id', $drinks->id)->where('name', 'Kopi Kalcer')->firstOrFail();
 
         $this->assertSame(27000, $kalcer->price);
         $this->assertSame(1, $kalcer->sort_order);
@@ -103,13 +100,14 @@ class MenuSeederTest extends TestCase
 
         $menu = collect($response->viewData('menu'));
 
-        $coffee = $menu->firstWhere('name', 'Coffee Signature');
-        $this->assertNotNull($coffee);
-        $this->assertContains('Kopi Kalcer', collect($coffee['items'])->pluck('name')->all());
+        $drinks = $menu->firstWhere('name', 'Minuman');
+        $this->assertNotNull($drinks);
+        $this->assertContains('Kopi Kalcer', collect($drinks['items'])->pluck('name')->all());
+        $this->assertContains('Amer', collect($drinks['items'])->pluck('name')->all());
 
-        $blackWhite = $menu->firstWhere('name', 'Black & White Based');
-        $this->assertNotNull($blackWhite);
-        $this->assertContains('Amer', collect($blackWhite['items'])->pluck('name')->all());
+        $kitchen = $menu->firstWhere('name', 'Makanan Berat');
+        $this->assertNotNull($kitchen);
+        $this->assertContains('Nasi Goreng JKT', collect($kitchen['items'])->pluck('name')->all());
 
         $allNames = $menu->flatMap(fn ($category) => collect($category['items'])->pluck('name'))->all();
 

@@ -24,6 +24,7 @@ class CashierCrudTest extends TestCase
             'name' => 'Owner',
             'username' => 'owner',
             'password' => 'password123',
+            'pin_hash' => Hash::make('482615'),
             'role' => 'owner',
         ]);
 
@@ -35,56 +36,126 @@ class CashierCrudTest extends TestCase
         ]);
     }
 
-    public function test_owner_bisa_membuat_akun_spv_dan_kasir(): void
+    /**
+     * @return array<string, mixed>
+     */
+    private function staffPayload(string $role, string $username, array $overrides = []): array
     {
-        foreach ([Role::Spv->value => 'spvbaru', Role::Kasir->value => 'kasirbaru'] as $role => $username) {
+        return array_merge([
+            'name' => 'Akun '.$role,
+            'username' => $username,
+            'password' => 'rahasia123',
+            'pin' => '482615',
+            'pin_confirmation' => '482615',
+            'role' => $role,
+            'is_active' => '1',
+        ], $overrides);
+    }
+
+    public function test_owner_bisa_membuat_akun_spv_kasir_kitchen_dan_bar(): void
+    {
+        $roles = [
+            Role::Spv->value => 'spvbaru',
+            Role::Kasir->value => 'kasirbaru',
+            Role::Kitchen->value => 'kitchenbaru',
+            Role::Bar->value => 'baru',
+        ];
+
+        foreach ($roles as $role => $username) {
             $this->actingAs($this->owner)
-                ->post(route('cashiers.store'), [
-                    'name' => 'Akun '.$role,
-                    'username' => $username,
-                    'password' => 'rahasia123',
-                    'role' => $role,
-                    'is_active' => '1',
-                ])
+                ->post(route('cashiers.store'), $this->staffPayload($role, $username))
                 ->assertRedirect();
         }
 
-        $spv = User::where('username', 'spvbaru')->firstOrFail();
-        $kasir = User::where('username', 'kasirbaru')->firstOrFail();
-
-        $this->assertSame(Role::Spv, $spv->role);
-        $this->assertSame(Role::Kasir, $kasir->role);
-        $this->assertTrue(Hash::check('rahasia123', $kasir->password));
+        foreach ($roles as $role => $username) {
+            $account = User::where('username', $username)->firstOrFail();
+            $this->assertSame($role, $account->role->value);
+            $this->assertTrue(Hash::check('rahasia123', $account->password));
+            $this->assertTrue($account->verifyPin('482615'));
+        }
     }
 
     public function test_owner_tidak_bisa_membuat_akun_owner(): void
     {
         $this->actingAs($this->owner)
-            ->post(route('cashiers.store'), [
-                'name' => 'Owner Baru',
-                'username' => 'ownerbaru',
-                'password' => 'rahasia123',
-                'role' => 'owner',
-                'is_active' => '1',
-            ])
+            ->post(route('cashiers.store'), $this->staffPayload('owner', 'ownerbaru'))
             ->assertSessionHasErrors('role');
 
         $this->assertDatabaseMissing('users', ['username' => 'ownerbaru']);
     }
 
-    public function test_super_admin_bisa_membuat_akun_owner(): void
+    public function test_super_admin_bisa_membuat_akun_owner_dengan_pin(): void
     {
         $this->actingAs($this->superAdmin)
-            ->post(route('cashiers.store'), [
-                'name' => 'Owner Baru',
-                'username' => 'ownerbaru',
-                'password' => 'rahasia123',
-                'role' => 'owner',
+            ->post(route('cashiers.store'), $this->staffPayload('owner', 'ownerbaru'))
+            ->assertRedirect();
+
+        $owner = User::where('username', 'ownerbaru')->firstOrFail();
+        $this->assertSame(Role::Owner, $owner->role);
+        $this->assertTrue($owner->verifyPin('482615'));
+    }
+
+    public function test_pin_wajib_valid_enam_digit_dan_tidak_mudah_ditebak(): void
+    {
+        foreach (['123456', '111111', '000000'] as $index => $pin) {
+            $this->actingAs($this->owner)
+                ->post(route('cashiers.store'), $this->staffPayload('kasir', 'kasirlemah'.$index, [
+                    'pin' => $pin,
+                    'pin_confirmation' => $pin,
+                ]))
+                ->assertSessionHasErrors('pin');
+        }
+
+        $this->actingAs($this->owner)
+            ->post(route('cashiers.store'), $this->staffPayload('kasir', 'kasirpendek', [
+                'pin' => '12345',
+                'pin_confirmation' => '12345',
+            ]))
+            ->assertSessionHasErrors('pin');
+
+        $this->actingAs($this->owner)
+            ->post(route('cashiers.store'), $this->staffPayload('kasir', 'kasirbeda', [
+                'pin' => '482615',
+                'pin_confirmation' => '739104',
+            ]))
+            ->assertSessionHasErrors('pin');
+
+        $this->actingAs($this->owner)
+            ->post(route('cashiers.store'), $this->staffPayload('kasir', 'kasirvalid', [
+                'pin' => '482615',
+                'pin_confirmation' => '482615',
+            ]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue(User::where('username', 'kasirvalid')->firstOrFail()->verifyPin('482615'));
+    }
+
+    public function test_owner_bisa_reset_pin_staff(): void
+    {
+        $account = User::create([
+            'name' => 'Kasir Lama',
+            'username' => 'kasirlama',
+            'password' => 'rahasia123',
+            'pin_hash' => Hash::make('482615'),
+            'role' => 'kasir',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->put(route('cashiers.update', $account), [
+                'name' => 'Kasir Lama',
+                'username' => 'kasirlama',
+                'role' => 'kasir',
+                'password' => '',
+                'pin' => '739104',
+                'pin_confirmation' => '739104',
                 'is_active' => '1',
             ])
             ->assertRedirect();
 
-        $this->assertSame(Role::Owner, User::where('username', 'ownerbaru')->firstOrFail()->role);
+        $account->refresh();
+        $this->assertTrue($account->verifyPin('739104'));
+        $this->assertFalse($account->verifyPin('482615'));
+        $this->assertTrue(Hash::check('rahasia123', $account->password));
     }
 
     public function test_owner_tidak_melihat_super_admin_di_daftar_akun(): void
@@ -112,12 +183,13 @@ class CashierCrudTest extends TestCase
             ->assertDontSee('superadmin2');
     }
 
-    public function test_edit_tanpa_password_tidak_mengubah_password(): void
+    public function test_edit_tanpa_password_dan_pin_tidak_mengubah_kredensial(): void
     {
         $account = User::create([
             'name' => 'Kasir Lama',
             'username' => 'kasirlama',
             'password' => 'rahasia123',
+            'pin_hash' => Hash::make('482615'),
             'role' => 'kasir',
         ]);
 
@@ -127,6 +199,7 @@ class CashierCrudTest extends TestCase
                 'username' => 'kasirlama',
                 'role' => 'kasir',
                 'password' => '',
+                'pin' => '',
                 'is_active' => '1',
             ])
             ->assertRedirect();
@@ -135,9 +208,10 @@ class CashierCrudTest extends TestCase
 
         $this->assertSame('Kasir Baru', $account->name);
         $this->assertTrue(Hash::check('rahasia123', $account->password));
+        $this->assertTrue($account->verifyPin('482615'));
     }
 
-    public function test_owner_hanya_bisa_mengganti_password_sendiri(): void
+    public function test_owner_hanya_bisa_mengganti_password_dan_pin_sendiri(): void
     {
         $this->actingAs($this->owner)
             ->put(route('cashiers.update', $this->owner), [
@@ -159,6 +233,16 @@ class CashierCrudTest extends TestCase
             ->assertRedirect();
 
         $this->assertTrue(Hash::check('rahasia456', $this->owner->fresh()->password));
+
+        $this->actingAs($this->owner)
+            ->put(route('account.pin'), [
+                'current_password' => 'rahasia456',
+                'pin' => '739104',
+                'pin_confirmation' => '739104',
+            ])
+            ->assertRedirect();
+
+        $this->assertTrue($this->owner->fresh()->verifyPin('739104'));
     }
 
     public function test_ganti_password_butuh_password_lama_yang_benar(): void
@@ -180,6 +264,7 @@ class CashierCrudTest extends TestCase
             'name' => 'Kasir',
             'username' => 'kasirx',
             'password' => 'rahasia123',
+            'pin_hash' => Hash::make('482615'),
             'role' => 'kasir',
         ]);
 
@@ -196,6 +281,7 @@ class CashierCrudTest extends TestCase
             'name' => 'Kasir',
             'username' => 'kasirz',
             'password' => 'rahasia123',
+            'pin_hash' => Hash::make('482615'),
             'role' => 'kasir',
         ]);
 

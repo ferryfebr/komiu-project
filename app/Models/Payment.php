@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Payment extends Model
 {
-    public const METHODS = ['cash', 'qris', 'card', 'transfer'];
+    public const METHODS = ['cash', 'qris', 'transfer', 'debit'];
 
     protected $fillable = [
         'order_id',
@@ -45,8 +45,8 @@ class Payment extends Model
         return [
             'cash' => 'Tunai',
             'qris' => 'QRIS',
-            'card' => 'Kartu',
             'transfer' => 'Transfer',
+            'debit' => 'Debit',
         ];
     }
 

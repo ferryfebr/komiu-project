@@ -21,6 +21,8 @@ class OrderService
         private readonly ModifierResolver $modifiers,
         private readonly RecipeConsumptionService $consumption,
         private readonly HppCalculator $hpp,
+        private readonly DiscountService $discount,
+        private readonly CashService $cash,
     ) {}
 
     /**
@@ -58,13 +60,14 @@ class OrderService
                 'opened_at' => now(),
             ]);
 
-            $subtotal = $this->appendItems($order, $user, $payload['items'], 1);
+            $subtotal = $this->appendItems($order, $user, $payload['items'], 1, $payload['type'] ?? 'dine-in');
 
             if ($subtotal <= 0) {
                 throw ValidationException::withMessages(['items' => 'Pesanan kosong.']);
             }
 
-            $order->update(['subtotal' => $subtotal, 'total' => $subtotal]);
+            $settings = $this->discount->extract($payload, null, $user);
+            $order->update($this->discount->orderAttributes($settings, $subtotal));
             $order->load(['items.menuItem.category', 'cashier']);
 
             // Pesanan baru selalu mencetak tiket dapur batch 1.
@@ -105,7 +108,8 @@ class OrderService
             $this->appendItems($locked, $user, $rows, $batchNo);
 
             $subtotal = $locked->activeItems()->get()->sum(fn (OrderItem $item) => $item->lineTotal());
-            $locked->update(['subtotal' => $subtotal, 'total' => $subtotal]);
+            $settings = $this->discount->extract([], $locked, $user);
+            $locked->update($this->discount->orderAttributes($settings, $subtotal));
             $locked->load(['items.menuItem.category', 'cashier']);
 
             $this->print->createKitchenJobs($locked, $batchNo, 'kitchen_add');
@@ -121,19 +125,20 @@ class OrderService
     /**
      * @param  array<int, array{menu_item_id:int, variant_id?:?int, qty:int, note?:?string, option_ids?:array<int, int>}>  $rows
      */
-    private function appendItems(Order $order, User $user, array $rows, int $batchNo): int
+    private function appendItems(Order $order, User $user, array $rows, int $batchNo, ?string $defaultServiceType = null): int
     {
         $subtotal = 0;
+        $defaultServiceType = $order->type ?: 'dine-in';
 
         foreach ($rows as $row) {
-            $menu = MenuItem::with('variants')->lockForUpdate()->find($row['menu_item_id'] ?? null);
+            $menu = MenuItem::with(['variants', 'discount'])->lockForUpdate()->find($row['menu_item_id'] ?? null);
             if (! $menu || ! $menu->is_available || ($menu->track_stock && $menu->stock_qty <= 0)) {
                 throw ValidationException::withMessages(['items' => 'Ada item yang tidak tersedia.']);
             }
 
             $qty = max(1, min(99, (int) ($row['qty'] ?? 1)));
 
-            $unitPrice = $menu->price;
+            $unitPrice = $menu->discount ? $menu->discount->applyTo((int) $menu->price) : (int) $menu->price;
             $unitHpp = $menu->hpp;
             $name = $menu->name;
             $variant = null;
@@ -143,7 +148,7 @@ class OrderService
                 if (! $variant || ! $variant->is_available) {
                     throw ValidationException::withMessages(['items' => 'Varian item tidak tersedia.']);
                 }
-                $unitPrice = $variant->price;
+                $unitPrice = $menu->discount ? $menu->discount->applyTo((int) $variant->price) : (int) $variant->price;
                 $unitHpp = $variant->hpp ?? $menu->hpp;
                 $name .= ' - '.$variant->name;
             }
@@ -189,6 +194,9 @@ class OrderService
                 'unit_price' => $unitPrice,
                 'unit_hpp' => $unitHpp,
                 'qty' => $qty,
+                'service_type' => in_array($row['service_type'] ?? null, ['dine-in', 'takeaway'], true)
+                    ? $row['service_type']
+                    : $defaultServiceType,
                 'note' => isset($row['note']) ? trim(substr($row['note'], 0, 120)) : null,
                 'consumption' => $consumption === [] ? null : $consumption,
                 'batch_no' => $batchNo,
@@ -220,7 +228,7 @@ class OrderService
             throw ValidationException::withMessages(['order' => 'Order ini tidak berstatus terbuka.']);
         }
 
-        $method = in_array($method, ['cash', 'qris', 'card', 'transfer'], true) ? $method : 'cash';
+        $method = in_array($method, Payment::METHODS, true) ? $method : 'cash';
         $total = (int) $order->total;
         $change = 0;
         $amount = $total;
@@ -249,6 +257,10 @@ class OrderService
 
             $order->update(['status' => 'paid', 'paid_at' => now()]);
             $order->load(['items', 'payments', 'cashier']);
+
+            if ($method === 'cash') {
+                $this->cash->recordIn((int) $order->total, 'Penjualan tunai', 'Pembayaran '.$order->order_no, $user, 'order', $order->id);
+            }
 
             $this->print->createReceiptJob($order);
             DailySummary::addPaidOrder($order);

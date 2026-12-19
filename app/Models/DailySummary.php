@@ -265,7 +265,7 @@ class DailySummary extends Model
 
         foreach ($base as $row) {
             $id = (int) ($row['id'] ?? 0);
-            $merged[$id] = [
+            $merged[$id] ??= [
                 'id' => $id,
                 'name' => (string) ($row['name'] ?? '#'.$id),
                 'qty' => (int) ($row['qty'] ?? 0),

@@ -8,6 +8,38 @@
         <p class="mt-1 text-sm text-ink-soft">Buka dan tutup shift dengan rekap kas otomatis.</p>
     </div>
 
+    @if ($blockingShift)
+        <div class="mt-4 rounded-xl border-2 border-warning/50 bg-warning-bg p-4 text-sm text-warning" role="alert">
+            <div class="flex items-start gap-2">
+                <x-icon name="alert" :size="20" class="mt-0.5 shrink-0" />
+                <div class="flex-1">
+                    <p class="font-semibold text-espresso">Shift sedang dibuka oleh {{ $blockingShift->user?->name ?? 'pengguna lain' }}</p>
+                    <p class="mt-1 leading-relaxed">
+                        Shift ini dibuka {{ $blockingShift->opened_at->format('d/m/Y H:i') }} dan belum ditutup.
+                        @if ($canViewAllShifts)
+                            Sebagai {{ auth()->user()->role?->label() }}, Anda dapat menutup shift tersebut terlebih dahulu.
+                        @else
+                            Minta owner/SPV menutup shift tersebut sebelum Anda membuka shift baru.
+                        @endif
+                    </p>
+                    @if ($canViewAllShifts)
+                        <details class="mt-3 rounded-lg border border-line bg-paper p-3">
+                            <summary class="cursor-pointer text-sm font-semibold text-espresso">Tutup shift {{ $blockingShift->user?->name ?? '' }}</summary>
+                            <form method="POST" action="{{ route('shift.close.other', $blockingShift) }}" class="mt-2 flex flex-wrap items-end gap-2" onsubmit="return confirm('Tutup shift milik {{ $blockingShift->user?->name }}?')">
+                                @csrf
+                                <div class="min-w-[180px] flex-1">
+                                    <label class="label" for="blocking-closing-cash">Uang tunai dihitung</label>
+                                    <input id="blocking-closing-cash" name="closing_cash" type="text" inputmode="numeric" data-rupiah class="input input-sm tnum" placeholder="0" required>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm">Tutup shift ini</button>
+                            </form>
+                        </details>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div class="mt-5 grid gap-4 lg:grid-cols-2">
         <div class="card p-5">
             <div class="flex items-center justify-between">
@@ -62,6 +94,36 @@
             </ul>
         </div>
     </div>
+
+    @if ($canViewAllShifts && $otherOpenShifts->isNotEmpty())
+        <div class="card mt-4 overflow-hidden">
+            <div class="border-b border-line px-4 py-3">
+                <h2 class="text-base font-semibold text-espresso">Shift milik pengguna lain yang masih terbuka</h2>
+                <p class="text-[12px] text-ink-soft">Owner/SPV dapat menutup shift ini bila kasir berhalangan.</p>
+            </div>
+            <div class="divide-y divide-line">
+                @foreach ($otherOpenShifts as $openShift)
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div>
+                            <p class="text-sm font-semibold text-espresso">{{ $openShift->user?->name ?? '-' }}</p>
+                            <p class="text-[12px] text-ink-soft">Dibuka {{ $openShift->opened_at->format('d/m/Y H:i') }} · Modal Rp{{ number_format($openShift->opening_cash, 0, ',', '.') }}</p>
+                        </div>
+                        <details class="text-left">
+                            <summary class="btn btn-secondary btn-sm cursor-pointer">Tutup shift</summary>
+                            <form method="POST" action="{{ route('shift.close.other', $openShift) }}" class="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-line bg-ivory p-3" onsubmit="return confirm('Tutup shift milik {{ $openShift->user?->name }}?')">
+                                @csrf
+                                <div class="min-w-[160px]">
+                                    <label class="label" for="other-closing-{{ $openShift->id }}">Uang tunai dihitung</label>
+                                    <input id="other-closing-{{ $openShift->id }}" name="closing_cash" type="text" inputmode="numeric" data-rupiah class="input input-sm tnum" placeholder="0" required>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+                            </form>
+                        </details>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     <div class="mt-6 flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-base font-semibold text-espresso">Riwayat shift</h2>

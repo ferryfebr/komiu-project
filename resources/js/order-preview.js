@@ -90,10 +90,12 @@ if (receiptModal && payModal) {
 
     function buildReceiptRows(data) {
         const { sep, twoCol, center, wrap, itemLines } = helpers(outlet.width);
-        const methodLabels = { cash: 'Tunai', qris: 'QRIS', card: 'Kartu', transfer: 'Transfer' };
+        const methodLabels = { cash: 'Tunai', qris: 'QRIS', debit: 'Debit', card: 'Kartu', transfer: 'Transfer' };
         const methodLabel = methodLabels[data.method] || String(data.method || 'cash').toUpperCase();
         const total = Number(data.total || 0);
         const cash = Number(data.cash || 0);
+        const lines = data.lines || [];
+        const mixedService = new Set(lines.map((line) => line.service_type || data.type)).size > 1;
         const rows = [];
 
         if ((outlet.name || '').trim() !== '') {
@@ -112,13 +114,23 @@ if (receiptModal && payModal) {
             rows.push('Antrian     : ' + data.label);
         }
         rows.push(sep);
-        (data.lines || []).forEach((line) => {
-            itemLines(line.qty + ' x ' + line.name, money(line.price * line.qty)).forEach((row) => rows.push(row));
+        lines.forEach((line) => {
+            let name = line.name;
+            if (mixedService) {
+                name += ' [' + ((line.service_type || data.type) === 'takeaway' ? 'TAKE AWAY' : 'DINE IN') + ']';
+            }
+            itemLines(line.qty + ' x ' + name, money(line.price * line.qty)).forEach((row) => rows.push(row));
             if (line.note) rows.push('   * ' + line.note);
         });
         rows.push(sep);
         rows.push(twoCol('Total Qty', String(data.qty_total || 0)));
-        rows.push(twoCol('Sub Total', money(total)));
+        const discountAmount = Number(data.discount_amount || 0);
+        const subtotal = Number(data.subtotal (total + discountAmount));
+        rows.push(twoCol('Sub Total', money(subtotal)));
+        if (discountAmount > 0) {
+            rows.push(twoCol('Diskon', '-' + money(discountAmount)));
+            if (data.discount_reason) wrap('  ' + data.discount_reason).forEach((line) => rows.push(line));
+        }
         rows.push(twoCol('TOTAL', money(total)));
         rows.push(twoCol('Pembayaran', methodLabel));
         rows.push(twoCol('Bayar', money(data.paid && data.method === 'cash' && cash > 0 ? cash : total)));
@@ -154,7 +166,7 @@ if (receiptModal && payModal) {
             button.classList.toggle('border-walnut', active);
             button.classList.toggle('bg-sand', active);
             button.classList.toggle('border-line', !active);
-            button.classList.toggle('bg-white', !active);
+            button.classList.toggle('bg-paper', !active);
         });
         if (cashSection) cashSection.hidden = payMethod !== 'cash';
         if (qrisSection) qrisSection.hidden = payMethod !== 'qris';
@@ -385,10 +397,11 @@ if (printbridgeData) {
         await Promise.allSettled(jobs.map(async (job) => {
             const params = new URLSearchParams();
 
+            if (job.printer) {
+                params.set('printer', String(job.printer));
+            }
             if (job.format) {
                 params.set('format', String(job.format));
-            } else {
-                params.set('printer', job.printer);
             }
 
             const res = await fetch(`${base}/print?${params.toString()}`, {

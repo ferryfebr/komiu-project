@@ -6,7 +6,7 @@
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
             <h1 class="font-display text-[28px] font-semibold text-espresso">Stok bahan</h1>
-            <p class="mt-1 text-sm text-ink-soft">Opname, waste, dan riwayat pergerakan stok.</p>
+            <p class="mt-1 text-sm text-ink-soft">Hitung stok fisik, catat bahan terbuang, dan lihat riwayat pergerakan stok.</p>
         </div>
         <a href="{{ route('ingredients.index') }}" class="btn btn-secondary btn-sm">Kelola bahan</a>
     </div>
@@ -75,8 +75,8 @@
     <div class="card mt-4 p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-                <h2 class="text-base font-semibold text-espresso">Stok opname</h2>
-                <p class="text-[13px] text-ink-soft">Isi jumlah hitung fisik. Kosongkan bahan yang tidak dihitung.</p>
+                <h2 class="text-base font-semibold text-espresso">Hitung stok fisik</h2>
+                <p class="text-[13px] text-ink-soft">Isi jumlah stok fisik yang Anda hitung. Kosongkan bahan yang tidak dihitung.</p>
             </div>
         </div>
         <form method="POST" action="{{ route('stock.opname') }}" class="mt-3 space-y-2">
@@ -105,8 +105,8 @@
                     </tbody>
                 </table>
             </div>
-            <input name="note" class="input input-sm" placeholder="Catatan opname (opsional)" maxlength="120">
-            <button type="submit" class="btn btn-primary btn-sm">Finalkan opname</button>
+            <input name="note" class="input input-sm" placeholder="Catatan hitung stok (opsional)" maxlength="120">
+            <button type="submit" class="btn btn-primary btn-sm">Simpan hasil hitung stok</button>
         </form>
     </div>
 
@@ -142,18 +142,18 @@
         </div>
 
         <div class="card p-4">
-            <h2 class="text-base font-semibold text-espresso">Opname terakhir</h2>
+            <h2 class="text-base font-semibold text-espresso">Riwayat hitung stok</h2>
             <div class="mt-3 space-y-2">
                 @forelse ($opnames as $opname)
                     <div class="flex items-center justify-between rounded-lg border border-line bg-ivory px-3 py-2 text-sm">
                         <div>
-                            <p class="font-medium text-espresso">Opname #{{ $opname->id }}</p>
-                            <p class="text-[12px] text-ink-soft">{{ $opname->finalized_at?->format('d/m/Y H:i') }} · {{ $opname->user?->name }}</p>
+                            <p class="font-medium text-espresso">Hitung stok #{{ $opname->id }}</p>
+                            <p class="text-[12px] text-ink-soft">{{ $opname->finalized_at?->format('d/m/Y H:i') }} - {{ $opname->user?->name }}</p>
                         </div>
                         <span class="badge {{ $opname->status === 'final' ? 'badge-success' : 'badge-warning' }}">{{ $opname->status }}</span>
                     </div>
                 @empty
-                    <p class="text-sm text-ink-soft">Belum ada opname.</p>
+                    <p class="text-sm text-ink-soft">Belum ada riwayat hitung stok.</p>
                 @endforelse
             </div>
         </div>

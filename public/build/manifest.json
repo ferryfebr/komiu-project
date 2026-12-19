@@ -1,6 +1,6 @@
 {
-  "_print-flow-CVWuYYHl.js": {
-    "file": "assets/print-flow-CVWuYYHl.js",
+  "_print-flow-FxR7azNH.js": {
+    "file": "assets/print-flow-FxR7azNH.js",
     "name": "print-flow"
   },
   "node_modules/@fontsource/inter/files/inter-cyrillic-400-normal.woff": {
@@ -260,7 +260,7 @@
     "src": "node_modules/@fontsource/playfair-display/files/playfair-display-vietnamese-600-normal.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-BaHQyr-k.css",
+    "file": "assets/app-BSk9EyIG.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -269,12 +269,12 @@
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-g5Tgqc1k.js",
+    "file": "assets/app-ByhHSGVB.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
     "imports": [
-      "_print-flow-CVWuYYHl.js"
+      "_print-flow-FxR7azNH.js"
     ],
     "css": [
       "assets/app-DNr8dRvV.css"
@@ -353,12 +353,12 @@
     "isEntry": true
   },
   "resources/js/pos.js": {
-    "file": "assets/pos-ColbKRQc.js",
+    "file": "assets/pos-BDTDQMz4.js",
     "name": "pos",
     "src": "resources/js/pos.js",
     "isEntry": true,
     "imports": [
-      "_print-flow-CVWuYYHl.js"
+      "_print-flow-FxR7azNH.js"
     ]
   },
   "resources/js/recipe.js": {

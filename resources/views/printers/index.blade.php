@@ -5,7 +5,7 @@
 @section('content')
     <div>
         <h1 class="font-display text-[28px] font-semibold text-espresso">Printer</h1>
-        <p class="mt-1 text-sm text-ink-soft">Cetak struk kasir dan struk dapur melalui printer kasir (RawBT).</p>
+        <p class="mt-1 text-sm text-ink-soft">Dua printer Bluetooth 58mm: printer kasir (struk kasir + tiket bar via RawBT) dan printer kitchen (tiket dapur via PrintBridge).</p>
     </div>
 
     <div class="mt-4 flex items-center justify-between gap-3">
@@ -22,7 +22,7 @@
     </div>
 
     <div class="mt-5 grid gap-3 sm:grid-cols-2">
-        @foreach (['cashier' => ['Kasir', 'Cetak struk pelanggan & dapur']] as $station => $meta)
+        @foreach (['cashier' => ['Kasir', 'Cetak struk pelanggan + tiket bar'], 'kitchen' => ['Kitchen', 'Cetak tiket makanan']] as $station => $meta)
             @php $printer = $stations[$station]; @endphp
             <div class="card p-4">
                 <div class="flex items-start justify-between gap-2">

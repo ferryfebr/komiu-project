@@ -42,7 +42,7 @@
                 <div class="flex flex-wrap gap-1.5">
                     @foreach ($presets as $key => $label)
                         <a href="{{ route('dashboard', ['range' => $key, 'status' => $filters['status']]) }}"
-                           class="h-9 rounded-full border px-3.5 text-[13px] font-medium leading-9 {{ $filters['range'] === $key ? 'border-walnut bg-walnut text-white' : 'border-caramel bg-white text-espresso active:bg-sand' }}">
+                           class="h-9 rounded-full border px-3.5 text-[13px] font-medium leading-9 {{ $filters['range'] === $key ? 'border-walnut bg-walnut text-white' : 'border-caramel bg-paper text-espresso active:bg-sand' }}">
                             {{ $label }}
                         </a>
                     @endforeach
@@ -62,7 +62,7 @@
                 </div>
             </form>
         @else
-            <p class="rounded-full border border-caramel bg-white px-3 py-2 text-[13px] font-medium text-ink-soft">
+            <p class="rounded-full border border-caramel bg-paper px-3 py-2 text-[13px] font-medium text-ink-soft">
                 Ringkasan kasir hanya menampilkan omset hari ini.
             </p>
         @endif
@@ -101,21 +101,39 @@
         @endforeach
     </div>
 
+    <div class="mt-4 card p-5">
+        <div class="flex flex-wrap items-end justify-between gap-2">
+            <div>
+                <h2 class="text-lg font-semibold text-espresso">Pemasukan per metode pembayaran</h2>
+                <p class="text-[13px] text-ink-soft">{{ $status === 'open' ? 'Open bill belum memiliki pembayaran' : 'Total pembayaran lunas '.(($filters['range'] === 'today') ? 'hari ini' : $rangeLabel) }}</p>
+            </div>
+            <span class="badge badge-neutral">Total Rp{{ number_format(array_sum($methodTotals), 0, ',', '.') }}</span>
+        </div>
+        <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            @foreach ($methodLabels as $methodKey => $methodLabel)
+                <div class="rounded-lg border border-line bg-ivory px-4 py-3">
+                    <p class="text-[13px] font-medium text-ink-soft">{{ $methodLabel }}</p>
+                    <p class="tnum mt-1 text-xl font-bold text-espresso">Rp{{ number_format((int) ($methodTotals[$methodKey] ?? 0), 0, ',', '.') }}</p>
+                </div>
+            @endforeach
+        </div>
+    </div>
+
     @foreach ($categories as $category)
         @php $items = $categoryItems[$category->id] ?? []; @endphp
         @if (! empty($items))
-            <div id="category-detail-{{ $category->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-espresso/40 px-4">
+            <div id="category-detail-{{ $category->id }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-night/70 px-4">
                 <div class="w-full max-w-md rounded-xl bg-paper p-5 shadow-xl">
                     <div class="flex items-start justify-between">
                         <div>
                             <h3 class="text-base font-semibold text-espresso">{{ $category->name }} terjual</h3>
-                            <p class="text-sm text-ink-soft">{{ $filters['range'] === 'today' ? 'Hari ini' : $rangeLabel }} · total {{ (int) ($soldByCategory[$category->id] ?? 0) }} porsi</p>
+                            <p class="text-sm text-ink-soft">{{ $filters['range'] === 'today' ? 'Hari ini' : $rangeLabel }} - total {{ (int) ($soldByCategory[$category->id] ?? 0) }} porsi</p>
                         </div>
                         <button type="button" data-modal-close class="text-ink-soft hover:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>
                     </div>
                     <div class="mt-4 max-h-[60vh] space-y-2 overflow-y-auto">
                         @foreach ($items as $item)
-                            <div class="flex items-center justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2">
+                            <div class="flex items-center justify-between gap-3 rounded-lg border border-line bg-paper px-3 py-2">
                                 <div class="min-w-0">
                                     <p class="truncate text-sm font-medium text-espresso">{{ $item['name'] }}</p>
                                     <p class="text-[12px] text-ink-soft">Rp{{ number_format($item['revenue'], 0, ',', '.') }}</p>

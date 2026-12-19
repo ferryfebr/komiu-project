@@ -4,86 +4,194 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_login_owner_diarahkan_ke_dashboard(): void
+    private function makeUser(string $username, string $role, ?string $pin = '482615', bool $active = true): User
     {
-        User::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'role' => 'owner']);
-
-        $this->post(route('login'), ['username' => 'owner', 'password' => 'password123'])
-            ->assertRedirect(route('dashboard'));
-
-        $this->assertAuthenticated();
+        return User::create([
+            'name' => ucfirst($username),
+            'username' => $username,
+            'password' => 'password123',
+            'pin_hash' => $pin ? Hash::make($pin) : null,
+            'role' => $role,
+            'is_active' => $active,
+        ]);
     }
 
-    public function test_login_kasir_diarahkan_ke_kasir(): void
+    public function test_halaman_login_menampilkan_profil_staff_tanpa_owner_dan_super_admin(): void
     {
-        User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'password123', 'role' => 'kasir']);
+        $this->makeUser('kasir', 'kasir');
+        $this->makeUser('spv', 'spv');
+        $this->makeUser('owner', 'owner');
+        $this->makeUser('superadmin', 'super_admin');
 
-        $this->post(route('login'), ['username' => 'kasir', 'password' => 'password123'])
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('Kasir')
+            ->assertSee('Spv')
+            ->assertDontSee('owner123')
+            ->assertDontSee('kasir123')
+            ->assertDontSee('Super Admin');
+    }
+
+    public function test_login_pin_kasir_diarahkan_ke_halaman_kasir(): void
+    {
+        $kasir = $this->makeUser('kasir', 'kasir');
+
+        $this->post(route('login.pin.submit'), ['user_id' => $kasir->id, 'pin' => '482615'])
             ->assertRedirect(route('pos.index'));
+
+        $this->assertAuthenticatedAs($kasir);
     }
 
-    public function test_login_super_admin_dan_spv_diarahkan_ke_dashboard(): void
+    public function test_login_pin_spv_kitchen_bar_diarahkan_sesuai_peran(): void
     {
-        foreach ([['superadmin', 'super_admin'], ['spv', 'spv']] as [$username, $role]) {
-            User::create([
-                'name' => ucfirst($role),
-                'username' => $username,
-                'password' => 'password123',
-                'role' => $role,
-            ]);
+        $cases = [
+            ['spv', 'spv', route('dashboard')],
+            ['kitchen', 'kitchen', route('inventory.index')],
+            ['bar', 'bar', route('inventory.index')],
+        ];
 
-            $this->post(route('login'), ['username' => $username, 'password' => 'password123'])
-                ->assertRedirect(route('dashboard'));
+        foreach ($cases as [$username, $role, $expected]) {
+            $user = $this->makeUser($username, $role);
 
-            $this->assertAuthenticated();
+            $this->post(route('login.pin.submit'), ['user_id' => $user->id, 'pin' => '482615'])
+                ->assertRedirect($expected);
+
+            $this->assertAuthenticatedAs($user);
             $this->post(route('logout'))->assertRedirect(route('login'));
         }
     }
 
-    public function test_halaman_login_tidak_menampilkan_akun_demo(): void
+    public function test_pin_salah_ditolak_dan_dibatasi(): void
     {
-        $this->get(route('login'))
-            ->assertOk()
-            ->assertDontSee('Akun demo')
-            ->assertDontSee('owner123')
-            ->assertDontSee('kasir123');
-    }
+        $kasir = $this->makeUser('kasir', 'kasir');
 
-    public function test_password_salah_ditolak(): void
-    {
-        User::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'role' => 'owner']);
+        $this->from(route('login.pin', $kasir))
+            ->post(route('login.pin.submit'), ['user_id' => $kasir->id, 'pin' => '111112'])
+            ->assertRedirect(route('login.pin', $kasir))
+            ->assertSessionHasErrors('pin');
 
-        $this->from(route('login'))
-            ->post(route('login'), ['username' => 'owner', 'password' => 'salah'])
-            ->assertRedirect(route('login'))
-            ->assertSessionHasErrors('username');
+        $this->assertGuest();
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->post(route('login.pin.submit'), ['user_id' => $kasir->id, 'pin' => '111112']);
+        }
+
+        $this->post(route('login.pin.submit'), ['user_id' => $kasir->id, 'pin' => '482615'])
+            ->assertSessionHasErrors('pin');
 
         $this->assertGuest();
     }
 
-    public function test_akun_nonaktif_tidak_bisa_login(): void
+    public function test_akun_nonaktif_tidak_bisa_login_pin(): void
     {
-        User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'password123', 'role' => 'kasir', 'is_active' => false]);
+        $kasir = $this->makeUser('kasir', 'kasir', active: false);
 
-        $this->from(route('login'))
-            ->post(route('login'), ['username' => 'kasir', 'password' => 'password123'])
-            ->assertSessionHasErrors('username');
+        $this->get(route('login.pin', $kasir))->assertRedirect(route('login'));
 
+        $this->post(route('login.pin.submit'), ['user_id' => $kasir->id, 'pin' => '482615'])
+            ->assertSessionHasErrors('pin');
+
+        $this->assertGuest();
+    }
+
+    public function test_owner_tidak_bisa_login_lewat_pin_profil(): void
+    {
+        $owner = $this->makeUser('owner', 'owner');
+
+        $this->get(route('login.pin', $owner))->assertRedirect(route('login'));
+
+        $this->post(route('login.pin.submit'), ['user_id' => $owner->id, 'pin' => '482615'])
+            ->assertSessionHasErrors('pin');
+
+        $this->assertGuest();
+    }
+
+    public function test_owner_login_memerlukan_username_password_dan_pin(): void
+    {
+        $owner = $this->makeUser('owner', 'owner');
+
+        $this->post(route('login.owner.submit'), [
+            'username' => 'owner',
+            'password' => 'salah',
+            'pin' => '482615',
+        ])->assertSessionHasErrors('username');
+
+        $this->post(route('login.owner.submit'), [
+            'username' => 'owner',
+            'password' => 'password123',
+            'pin' => '111112',
+        ])->assertSessionHasErrors('username');
+
+        $this->assertGuest();
+
+        $this->post(route('login.owner.submit'), [
+            'username' => 'owner',
+            'password' => 'password123',
+            'pin' => '482615',
+        ])->assertRedirect(route('dashboard'));
+
+        $this->assertAuthenticatedAs($owner);
+    }
+
+    public function test_owner_tanpa_pin_tidak_bisa_login(): void
+    {
+        $this->makeUser('owner', 'owner', pin: null);
+
+        $this->post(route('login.owner.submit'), [
+            'username' => 'owner',
+            'password' => 'password123',
+            'pin' => '482615',
+        ])->assertSessionHasErrors('username');
+
+        $this->assertGuest();
+    }
+
+    public function test_super_admin_login_lewat_akses_sistem_dan_diarahkan_ke_storage(): void
+    {
+        $superAdmin = $this->makeUser('superadmin', 'super_admin', pin: null);
+
+        $this->post(route('login.system.submit'), [
+            'username' => 'superadmin',
+            'password' => 'password123',
+        ])->assertRedirect(route('storage.index'));
+
+        $this->assertAuthenticatedAs($superAdmin);
+
+        $this->post(route('logout'))->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_owner_tidak_bisa_login_lewat_akses_sistem_dan_super_admin_tidak_bisa_lewat_owner(): void
+    {
+        $owner = $this->makeUser('owner', 'owner');
+        $superAdmin = $this->makeUser('superadmin', 'super_admin', pin: null);
+
+        $this->post(route('login.system.submit'), [
+            'username' => 'owner',
+            'password' => 'password123',
+        ])->assertSessionHasErrors('username');
+        $this->assertGuest();
+
+        $this->post(route('login.owner.submit'), [
+            'username' => 'superadmin',
+            'password' => 'password123',
+            'pin' => '482615',
+        ])->assertSessionHasErrors('username');
         $this->assertGuest();
     }
 
     public function test_logout_mengakhiri_sesi(): void
     {
-        $user = User::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'password123', 'role' => 'owner']);
+        $user = $this->makeUser('owner', 'owner');
 
         $this->actingAs($user)->post(route('logout'))->assertRedirect(route('login'));
-
         $this->assertGuest();
     }
 }

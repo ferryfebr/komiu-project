@@ -25,7 +25,8 @@ class IngredientController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80', 'unique:ingredients,name'],
-            'base_unit' => ['required', Rule::in(['g', 'ml', 'pcs'])],
+            'station' => ['nullable', Rule::in(Ingredient::STATIONS)],
+            'base_unit' => ['required', Rule::in(['g', 'ml'])],
             'pack_label' => ['nullable', 'string', 'max:40'],
             'pack_size' => ['required', 'integer', 'min:1', 'max:100000000'],
             'min_stock' => ['nullable', 'integer', 'min:0', 'max:100000000'],
@@ -35,6 +36,7 @@ class IngredientController extends Controller
 
         $ingredient = Ingredient::create([
             'name' => $data['name'],
+            'station' => $data['station'] ?? 'kitchen',
             'base_unit' => $data['base_unit'],
             'pack_label' => $data['pack_label'] ?? null,
             'pack_size' => $data['pack_size'],
@@ -54,7 +56,8 @@ class IngredientController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80', Rule::unique('ingredients', 'name')->ignore($ingredient->id)],
-            'base_unit' => ['required', Rule::in(['g', 'ml', 'pcs'])],
+            'station' => ['nullable', Rule::in(Ingredient::STATIONS)],
+            'base_unit' => ['required', Rule::in(['g', 'ml'])],
             'pack_label' => ['nullable', 'string', 'max:40'],
             'pack_size' => ['required', 'integer', 'min:1', 'max:100000000'],
             'min_stock' => ['nullable', 'integer', 'min:0', 'max:100000000'],
@@ -62,10 +65,11 @@ class IngredientController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
-        $old = $ingredient->only(['name', 'base_unit', 'pack_label', 'pack_size', 'min_stock', 'modifier_tag', 'is_active']);
+        $old = $ingredient->only(['name', 'station', 'base_unit', 'pack_label', 'pack_size', 'min_stock', 'modifier_tag', 'is_active']);
 
         $ingredient->update([
             'name' => $data['name'],
+            'station' => $data['station'] ?? $ingredient->station,
             'base_unit' => $data['base_unit'],
             'pack_label' => $data['pack_label'] ?? null,
             'pack_size' => $data['pack_size'],
@@ -76,7 +80,7 @@ class IngredientController extends Controller
 
         ActivityLogger::log('ingredient_updated', 'Bahan '.$ingredient->name.' diperbarui', $ingredient, [
             'old' => $old,
-            'new' => $ingredient->only(['name', 'base_unit', 'pack_label', 'pack_size', 'min_stock', 'modifier_tag', 'is_active']),
+            'new' => $ingredient->only(['name', 'station', 'base_unit', 'pack_label', 'pack_size', 'min_stock', 'modifier_tag', 'is_active']),
         ]);
 
         return back()->with('success', 'Bahan diperbarui.');

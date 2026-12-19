@@ -5,12 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\MenuItem;
 use App\Services\ActivityLogger;
+use App\Services\MenuImageService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MenuController extends Controller
 {
+    public function __construct(private readonly MenuImageService $images) {}
+
     public function index(): View
     {
         $categories = Category::with(['menuItems' => fn ($q) => $q->orderBy('name'), 'menuItems.variants'])
@@ -27,11 +32,13 @@ class MenuController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:60'],
+            'station' => ['nullable', 'in:bar,kitchen'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
         $category = Category::create([
             'name' => $data['name'],
+            'station' => $data['station'] ?? 'kitchen',
             'sort_order' => $data['sort_order'] ?? 0,
             'is_active' => true,
         ]);
@@ -45,12 +52,14 @@ class MenuController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:60'],
+            'station' => ['nullable', 'in:bar,kitchen'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
-        $old = ['name' => $category->name, 'sort_order' => $category->sort_order];
+        $old = ['name' => $category->name, 'station' => $category->station, 'sort_order' => $category->sort_order];
         $category->update([
             'name' => $data['name'],
+            'station' => $data['station'] ?? $category->station,
             'sort_order' => $data['sort_order'] ?? $category->sort_order,
         ]);
 
@@ -83,15 +92,19 @@ class MenuController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'price' => ['required', 'integer', 'min:0', 'max:100000000'],
             'hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'variants' => ['nullable', 'array'],
             'variants.*.name' => ['required_with:variants', 'string', 'max:40'],
             'variants.*.price' => ['required_with:variants', 'integer', 'min:0', 'max:100000000'],
             'variants.*.hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
         ]);
 
+        $imagePath = $request->hasFile('image') ? $this->images->store($request->file('image')) : null;
+
         $item = MenuItem::create([
             'category_id' => $data['category_id'],
             'name' => $data['name'],
+            'image_path' => $imagePath,
             'price' => $data['price'],
             'hpp' => $data['hpp'] ?? null,
             'is_available' => true,
@@ -123,6 +136,8 @@ class MenuController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'price' => ['required', 'integer', 'min:0', 'max:100000000'],
             'hpp' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'remove_image' => ['nullable', 'boolean'],
             'variants' => ['nullable', 'array'],
             'variants.*.id' => ['nullable', 'integer'],
             'variants.*.name' => ['required_with:variants', 'string', 'max:40'],
@@ -139,6 +154,13 @@ class MenuController extends Controller
             'price' => $data['price'],
         ];
 
+        $oldImage = $item->image_path;
+        if ($request->hasFile('image')) {
+            $attributes['image_path'] = $this->images->store($request->file('image'));
+        } elseif ($request->boolean('remove_image')) {
+            $attributes['image_path'] = null;
+        }
+
         if ($hasRecipe) {
             $attributes['hpp_source'] = 'recipe';
         } else {
@@ -147,6 +169,10 @@ class MenuController extends Controller
         }
 
         $item->update($attributes);
+
+        if ($oldImage && array_key_exists('image_path', $attributes) && $oldImage !== $item->image_path) {
+            $this->images->delete($oldImage);
+        }
 
         if ($request->boolean('variants_managed')) {
             $submitted = collect($data['variants'] ?? [])
@@ -175,7 +201,11 @@ class MenuController extends Controller
             }
         }
 
-        ActivityLogger::log('menu_updated', 'Menu '.$item->name.' diperbarui', $item, ['old' => $old, 'new' => $data]);
+        $newLog = collect($data)->except(['image', 'remove_image'])->all();
+        $old['image_path'] = $oldImage;
+        $newLog['image_path'] = $item->image_path;
+
+        ActivityLogger::log('menu_updated', 'Menu '.$item->name.' diperbarui', $item, ['old' => $old, 'new' => $newLog]);
 
         return back()->with('success', 'Menu diperbarui.');
     }
@@ -206,10 +236,18 @@ class MenuController extends Controller
     public function destroy(MenuItem $item): RedirectResponse
     {
         $name = $item->name;
+        $this->images->delete($item->image_path);
         $item->delete();
 
         ActivityLogger::log('menu_deleted', 'Menu '.$name.' dihapus', $item);
 
         return back()->with('success', "Menu {$name} dihapus.");
+    }
+
+    public function image(MenuItem $item): StreamedResponse
+    {
+        abort_unless($item->image_path && Storage::disk('public')->exists($item->image_path), 404);
+
+        return Storage::disk('public')->response($item->image_path);
     }
 }

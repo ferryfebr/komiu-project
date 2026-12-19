@@ -22,9 +22,17 @@
                     @error('name')<p class="mt-1 text-[12px] text-danger">{{ $message }}</p>@enderror
                 </div>
                 <div>
+                    <label class="label" for="station">Station</label>
+                    <select id="station" name="station" class="input input-sm" required>
+                        @foreach (['kitchen' => 'Kitchen', 'bar' => 'Bar', 'shared' => 'Shared (dipakai keduanya)'] as $value => $label)
+                            <option value="{{ $value }}" @selected(old('station', 'kitchen') === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
                     <label class="label" for="base_unit">Satuan dasar</label>
                     <select id="base_unit" name="base_unit" class="input input-sm" required>
-                        @foreach (['g' => 'gram (g)', 'ml' => 'mililiter (ml)', 'pcs' => 'pieces (pcs)'] as $value => $label)
+                        @foreach (['g' => 'gram (g)', 'ml' => 'mililiter (ml)'] as $value => $label)
                             <option value="{{ $value }}" @selected(old('base_unit') === $value)>{{ $label }}</option>
                         @endforeach
                     </select>
@@ -44,7 +52,7 @@
                 <div class="lg:col-span-2">
                     <label class="label" for="modifier_tag">Penanda bahan</label>
                     <input id="modifier_tag" name="modifier_tag" class="input input-sm" maxlength="30" placeholder="mis. gula" value="{{ old('modifier_tag') }}">
-                    <p class="mt-1 text-[11px] text-ink-soft">Dipakai untuk aturan pilihan, mis. “kurangi gula”.</p>
+                    <p class="mt-1 text-[11px] text-ink-soft">Dipakai untuk aturan pilihan, mis. "kurangi gula".</p>
                 </div>
             </div>
             <div class="flex justify-end">
@@ -71,7 +79,10 @@
             <tbody>
                 @forelse ($ingredients as $ingredient)
                     <tr>
-                        <td class="font-medium text-espresso">{{ $ingredient->name }}</td>
+                        <td>
+                            <p class="font-medium text-espresso">{{ $ingredient->name }} @if ($ingredient->is_dummy)<span class="badge badge-warning ml-1">Dummy</span>@endif</p>
+                            <span class="badge {{ $ingredient->station === 'shared' ? 'badge-warning' : ($ingredient->station === 'bar' ? 'badge-neutral' : 'badge-success') }} mt-1">{{ $ingredient->stationLabel() }}</span>
+                        </td>
                         <td class="text-ink-soft">{{ $ingredient->base_unit }}</td>
                         <td class="text-ink-soft">{{ $ingredient->pack_label ?: '-' }} ({{ number_format($ingredient->pack_size, 0, ',', '.') }} {{ $ingredient->base_unit }})</td>
                         <td class="num {{ $ingredient->isBelowMinimum() ? 'text-danger font-semibold' : '' }}">{{ number_format($ingredient->stock_qty, 0, ',', '.') }}</td>
@@ -91,14 +102,19 @@
                         <td class="text-right">
                             <div class="flex items-center justify-end gap-1">
                             <details class="inline-block text-left align-top">
-                                <summary class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-line bg-white text-espresso" title="Edit" aria-label="Edit bahan"><x-icon name="edit" :size="15" /></summary>
+                                <summary class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-line bg-paper text-espresso" title="Edit" aria-label="Edit bahan"><x-icon name="edit" :size="15" /></summary>
                                 <form method="POST" action="{{ route('ingredients.update', $ingredient) }}" class="mt-2 w-72 space-y-2 rounded-lg border border-line bg-ivory p-3">
                                     @csrf
                                     @method('PUT')
                                     <input name="name" value="{{ $ingredient->name }}" class="input input-sm" required maxlength="80">
                                     <div class="grid grid-cols-2 gap-2">
+                                        <select name="station" class="input input-sm">
+                                            @foreach (['kitchen' => 'Kitchen', 'bar' => 'Bar', 'shared' => 'Shared'] as $value => $label)
+                                                <option value="{{ $value }}" @selected($ingredient->station === $value)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
                                         <select name="base_unit" class="input input-sm">
-                                            @foreach (['g', 'ml', 'pcs'] as $unit)
+                                            @foreach (['g', 'ml'] as $unit)
                                                 <option value="{{ $unit }}" @selected($ingredient->base_unit === $unit)>{{ $unit }}</option>
                                             @endforeach
                                         </select>
@@ -119,14 +135,14 @@
                             </details>
                             <form method="POST" action="{{ route('ingredients.toggle', $ingredient) }}" class="inline">
                                 @csrf
-                                <button type="submit" class="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-espresso" title="{{ $ingredient->is_active ? 'Nonaktifkan' : 'Aktifkan' }}" aria-label="{{ $ingredient->is_active ? 'Nonaktifkan' : 'Aktifkan' }} bahan">
+                                <button type="submit" class="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-paper text-espresso" title="{{ $ingredient->is_active ? 'Nonaktifkan' : 'Aktifkan' }}" aria-label="{{ $ingredient->is_active ? 'Nonaktifkan' : 'Aktifkan' }} bahan">
                                     <x-icon :name="$ingredient->is_active ? 'ban' : 'check'" :size="15" />
                                 </button>
                             </form>
                             <form method="POST" action="{{ route('ingredients.destroy', $ingredient) }}" class="inline" onsubmit="return confirm('Hapus bahan ini?')">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="flex h-8 w-8 items-center justify-center rounded-md border border-danger/40 bg-white text-danger" title="Hapus" aria-label="Hapus bahan">
+                                <button type="submit" class="flex h-8 w-8 items-center justify-center rounded-md border border-danger/40 bg-paper text-danger" title="Hapus" aria-label="Hapus bahan">
                                     <x-icon name="trash" :size="15" />
                                 </button>
                             </form>

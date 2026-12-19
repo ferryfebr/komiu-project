@@ -33,7 +33,7 @@ class PosOrderTest extends TestCase
         parent::setUp();
 
         Printer::create(['name' => 'Printer Kasir', 'station' => 'cashier', 'ip' => '192.168.1.10', 'paper_width_mm' => 58]);
-        Printer::create(['name' => 'Printer Dapur', 'station' => 'kitchen', 'ip' => '192.168.1.11', 'paper_width_mm' => 80]);
+        Printer::create(['name' => 'Printer Dapur', 'station' => 'kitchen', 'ip' => '192.168.1.11', 'paper_width_mm' => 58]);
 
         $foodCategory = Category::create(['name' => 'Makanan']);
         $drinkCategory = Category::create(['name' => 'Minuman']);
@@ -408,9 +408,9 @@ class PosOrderTest extends TestCase
             ->assertSee($second->order_no);
     }
 
-    public function test_kasir_bisa_membuka_dashboard_tapi_tidak_bisa_bayar_order_kasir_lain(): void
+    public function test_kasir_tidak_bisa_membuka_dashboard_dan_tidak_bisa_bayar_order_kasir_lain(): void
     {
-        $this->actingAs($this->kasir)->get('/dashboard')->assertOk();
+        $this->actingAs($this->kasir)->get('/dashboard')->assertForbidden();
 
         $this->actingAs($this->kasir)->postJson('/pos/order', [
             'idempotency_key' => 'key-test-3',
@@ -427,7 +427,7 @@ class PosOrderTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_pos_terkunci_sampai_shift_dibuka_untuk_kasir_dan_owner(): void
+    public function test_peringatan_shift_aktif_milik_orang_lain_dan_owner_spv_bisa_menutupnya(): void
     {
         $kasirBaru = User::create(['name' => 'Kasir D', 'username' => 'kasird', 'password' => 'password123', 'role' => 'kasir']);
 
@@ -438,22 +438,43 @@ class PosOrderTest extends TestCase
 
         $this->actingAs($kasirBaru)->get('/shift')
             ->assertOk()
-            ->assertSee('Shift belum dibuka.')
-            ->assertSee('Buka shift dulu untuk mengakses Kasir');
+            ->assertSee('Shift sedang dibuka oleh')
+            ->assertSee('belum ditutup');
 
-        $this->actingAs($kasirBaru)->post('/shift/open', ['opening_cash' => 100000])->assertRedirect();
-        $this->actingAs($kasirBaru)->get('/pos')
-            ->assertOk()
-            ->assertDontSee('Buka shift dulu untuk mengakses Kasir');
+        $this->actingAs($kasirBaru)->post('/shift/open', ['opening_cash' => 100000])
+            ->assertSessionHasErrors('shift');
 
         $ownerBaru = User::create(['name' => 'Owner B', 'username' => 'ownerb', 'password' => 'password123', 'role' => 'owner']);
-
         $this->actingAs($ownerBaru)->get('/pos')
             ->assertRedirect(route('shift.index'))
             ->assertSessionHasErrors('shift');
+        $this->actingAs($ownerBaru)->get('/shift')
+            ->assertOk()
+            ->assertSee('Shift sedang dibuka oleh')
+            ->assertSee('Tutup shift');
 
-        $this->actingAs($ownerBaru)->post('/shift/open', ['opening_cash' => 50000])->assertRedirect();
-        $this->actingAs($ownerBaru)->get('/pos')->assertOk();
+        $spv = User::create(['name' => 'SPV Shift', 'username' => 'spvshift', 'password' => 'password123', 'role' => 'spv']);
+        $kasirShift = Shift::where('user_id', $this->kasir->id)->whereNull('closed_at')->firstOrFail();
+        $ownerShift = Shift::where('user_id', $this->owner->id)->whereNull('closed_at')->firstOrFail();
+
+        $this->actingAs($kasirBaru)->post(route('shift.close.other', $ownerShift), ['closing_cash' => 0])->assertForbidden();
+
+        $this->actingAs($spv)->post(route('shift.close.other', $kasirShift), ['closing_cash' => 100000])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull($kasirShift->fresh()->closed_at);
+        $this->assertSame($spv->id, (int) $kasirShift->fresh()->closed_approved_by);
+
+        // Masih ada shift lain terbuka, jadi belum bisa buka shift baru.
+        $this->actingAs($spv)->post('/shift/open', ['opening_cash' => 50000])->assertSessionHasErrors('shift');
+
+        foreach (Shift::whereNull('closed_at')->get() as $openShift) {
+            $this->actingAs($this->owner)->post(route('shift.close.other', $openShift), ['closing_cash' => 100000])
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->actingAs($kasirBaru)->post('/shift/open', ['opening_cash' => 100000])
+            ->assertSessionHasNoErrors();
+        $this->actingAs($kasirBaru)->get('/pos')->assertOk();
     }
 
     public function test_order_ditolak_tanpa_shift_aktif(): void
@@ -469,15 +490,16 @@ class PosOrderTest extends TestCase
         ])->assertStatus(422);
     }
 
-    public function test_nomor_meja_wajib_diisi(): void
+    public function test_dine_in_tanpa_nomor_meja_diterima(): void
     {
         $this->actingAs($this->kasir)->postJson('/pos/order', [
             'idempotency_key' => 'key-no-label',
             'type' => 'dine-in',
             'customer_name' => 'Budi',
             'items' => [['menu_item_id' => $this->food->id, 'qty' => 1]],
-        ])->assertStatus(422)
-            ->assertJsonValidationErrors('table_label');
+        ])->assertOk();
+
+        $this->assertDatabaseHas('orders', ['type' => 'dine-in', 'table_label' => null, 'customer_name' => 'Budi']);
     }
 
     public function test_nama_pelanggan_wajib_diisi(): void
@@ -549,7 +571,7 @@ class PosOrderTest extends TestCase
         $response->assertJsonPath('printbridge.content_type', 'application/octet-stream');
         $response->assertJsonCount(2, 'printbridge.jobs');
         $response->assertJsonFragment(['station' => 'cashier', 'printer' => 'Kasir', 'format' => '58', 'transport' => 'intent']);
-        $response->assertJsonFragment(['station' => 'kitchen', 'printer' => 'Dapur', 'format' => '80', 'transport' => 'http']);
+        $response->assertJsonFragment(['station' => 'kitchen', 'printer' => 'Dapur', 'format' => '58', 'transport' => 'http']);
 
         foreach ($response->json('printbridge.jobs') as $job) {
             $this->assertNotEmpty($job['payload']);

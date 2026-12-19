@@ -19,6 +19,11 @@ class Order extends Model
         'total',
         'original_total',
         'refund_total',
+        'discount_type',
+        'discount_value',
+        'discount_amount',
+        'discount_reason',
+        'discount_by',
         'cashier_id',
         'shift_id',
         'idempotency_key',
@@ -37,6 +42,9 @@ class Order extends Model
             'total' => 'integer',
             'original_total' => 'integer',
             'refund_total' => 'integer',
+            'discount_value' => 'integer',
+            'discount_amount' => 'integer',
+            'discount_by' => 'integer',
             'opened_at' => 'datetime',
             'paid_at' => 'datetime',
             'voided_at' => 'datetime',
@@ -91,5 +99,17 @@ class Order extends Model
             'void' => 'Batal',
             default => $this->status,
         };
+    }
+
+    public function hasDiscount(): bool
+    {
+        return (int) $this->discount_amount > 0;
+    }
+
+    public function serviceTypeLabel(?string $serviceType): string
+    {
+        $type = $serviceType ?: $this->type;
+
+        return $type === 'takeaway' ? 'Take Away' : 'Dine In';
     }
 }

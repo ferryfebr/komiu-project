@@ -50,8 +50,8 @@
                             @endif
                         </td>
                         <td class="num">Rp{{ number_format($row['price'], 0, ',', '.') }}</td>
-                        <td class="num">{{ $hasHpp ? 'Rp'.number_format($row['margin'], 0, ',', '.') : '—' }}</td>
-                        <td class="num font-semibold {{ ! $hasHpp ? 'text-ink-soft' : ($row['margin_pct'] < $target ? 'text-danger' : 'text-success') }}">{{ $hasHpp ? number_format($row['margin_pct'], 1, ',', '.').'%' : '—' }}</td>
+                        <td class="num">{{ $hasHpp ? 'Rp'.number_format($row['margin'], 0, ',', '.') : '-' }}</td>
+                        <td class="num font-semibold {{ ! $hasHpp ? 'text-ink-soft' : ($row['margin_pct'] < $target ? 'text-danger' : 'text-success') }}">{{ $hasHpp ? number_format($row['margin_pct'], 1, ',', '.').'%' : '-' }}</td>
                         <td>
                             @if (! $hasHpp)
                                 <span class="badge badge-warning"><x-icon name="alert" :size="13" /> HPP manual</span>
@@ -77,14 +77,14 @@
     </div>
 
     @foreach ($rows as $row)
-        <div id="hpp-detail-{{ $loop->index }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-espresso/40 px-4">
+        <div id="hpp-detail-{{ $loop->index }}" data-modal class="fixed inset-0 z-[70] hidden items-center justify-center bg-night/70 px-4">
             <div class="w-full max-w-lg rounded-xl bg-paper p-5 shadow-xl">
                 <div class="flex items-start justify-between gap-3">
                     <div>
                         <h3 class="text-base font-semibold text-espresso">{{ $row['name'] }}</h3>
                         <p class="text-sm text-ink-soft">
                             {{ $row['has_recipe'] || $row['hpp'] > 0 ? 'HPP Rp'.number_format($row['hpp'], 0, ',', '.') : 'HPP manual belum diisi' }}
-                            · Harga Rp{{ number_format($row['price'], 0, ',', '.') }}
+                            - Harga Rp{{ number_format($row['price'], 0, ',', '.') }}
                         </p>
                     </div>
                     <button type="button" data-modal-close class="text-ink-soft active:text-espresso" aria-label="Tutup"><x-icon name="x" :size="18" /></button>

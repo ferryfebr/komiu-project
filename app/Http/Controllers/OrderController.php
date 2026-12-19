@@ -143,7 +143,7 @@ class OrderController extends Controller
         $this->authorizeOrder($request, $order);
 
         $data = $request->validate([
-            'method' => ['required', 'in:cash,qris,card,transfer'],
+            'method' => ['required', 'in:cash,qris,transfer,debit'],
             'cash_received' => ['nullable', 'integer', 'min:0'],
             'reference' => ['nullable', 'string', 'max:60'],
         ]);
@@ -194,7 +194,7 @@ class OrderController extends Controller
 
         $order->refresh();
 
-        return back()->with('success', "Refund {$order->order_no} dicatat. Total refund Rp".number_format($order->refund_total, 0, ',', '.').'.');
+        return back()->with('success', "Refund {$order->order_no} dicatat sebagai kas keluar tunai. Total refund Rp".number_format($order->refund_total, 0, ',', '.').'.');
     }
 
     public function bill(Request $request, Order $order): RedirectResponse

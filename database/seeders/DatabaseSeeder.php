@@ -24,12 +24,12 @@ class DatabaseSeeder extends Seeder
 
         Printer::create([
             'name' => 'Printer Dapur',
-            'location' => 'Bar',
+            'location' => 'Dapur',
             'station' => 'kitchen',
             'ip' => '192.168.1.11',
             'port' => 9100,
-            'paper_width_mm' => 80,
-            'chars_per_line' => 48,
+            'paper_width_mm' => 58,
+            'chars_per_line' => 32,
             'is_backup' => false,
         ]);
 
@@ -37,6 +37,9 @@ class DatabaseSeeder extends Seeder
         Setting::put('outlet_address', '');
         Setting::put('receipt_footer', '');
 
-        $this->call(MenuSeeder::class);
+        $this->call([
+            AccountSeeder::class,
+            MenuSeeder::class,
+        ]);
     }
 }

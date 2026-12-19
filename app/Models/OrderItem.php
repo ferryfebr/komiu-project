@@ -16,6 +16,7 @@ class OrderItem extends Model
         'unit_price',
         'unit_hpp',
         'qty',
+        'service_type',
         'note',
         'consumption',
         'batch_no',

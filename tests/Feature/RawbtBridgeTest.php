@@ -9,6 +9,7 @@ use App\Models\PrintJob;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\PrintFormatter;
+use App\Services\PrintWorker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -172,7 +173,7 @@ class RawbtBridgeTest extends TestCase
             'batch_no' => 1,
             'payload' => PrintFormatter::for($this->cashier)->test(),
             'status' => 'claimed',
-            'attempts' => \App\Services\PrintWorker::MAX_ATTEMPTS - 1,
+            'attempts' => PrintWorker::MAX_ATTEMPTS - 1,
             'next_attempt_at' => now(),
             'dedupe_key' => 'ack-failed-'.Str::uuid(),
         ]);

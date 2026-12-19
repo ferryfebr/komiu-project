@@ -15,8 +15,17 @@ class PrintFormatter
         return new self($printer);
     }
 
-    public function kitchen(Order $order, iterable $items, string $type = 'kitchen'): string
+    public function kitchen(Order $order, iterable $items, string $type = 'kitchen', ?string $station = null): string
     {
+        $station = $station ?? $this->printer->station;
+        $items = is_array($items) ? $items : iterator_to_array($items);
+        $serviceTypes = collect($items)
+            ->map(fn ($item) => $item->service_type ?: $order->type)
+            ->unique()
+            ->values();
+        $mixedService = $serviceTypes->count() > 1;
+        $headerService = $mixedService ? 'CAMPURAN' : strtoupper((string) ($serviceTypes->first() ?? $order->type));
+
         // Font tiket dapur 2x (lebar & tinggi), jadi kapasitas karakter per baris menjadi setengah.
         $width = $this->kitchenWidth();
         $sep = str_repeat('=', $width);
@@ -25,7 +34,7 @@ class PrintFormatter
         $title = match ($type) {
             'kitchen_add' => '*** TAMBAHAN ***',
             'void' => '*** BATAL ***',
-            default => 'DAPUR',
+            default => $station === 'bar' ? 'BAR' : 'DAPUR',
         };
 
         $out = [];
@@ -39,7 +48,10 @@ class PrintFormatter
         $addPlain($sep, true);
         $addPlain($title, true);
         $addPlain($order->opened_at?->format('d/m H:i') ?? now()->format('d/m H:i'));
-        $addPlain('MEJA '.($order->table_label ?: ($order->queue_no ?: '-')).'  '.strtoupper($order->type));
+        $labelHeading = $order->table_label
+            ? 'MEJA '.$order->table_label
+            : ($order->queue_no ? 'ANTRIAN '.$order->queue_no : 'ORDER');
+        $addPlain($labelHeading.'  '.$headerService);
         $addPlain($order->order_no);
         if ($order->customer_name) {
             $addPlain('PELANGGAN: '.strtoupper($this->clean($order->customer_name)));
@@ -54,6 +66,10 @@ class PrintFormatter
             if ($label) {
                 $segments[] = [' - ', false];
                 $segments[] = [strtoupper($label), true];
+            }
+            if ($mixedService) {
+                $serviceLabel = ($item->service_type ?: $order->type) === 'takeaway' ? 'TAKE AWAY' : 'DINE IN';
+                $segments[] = [' ['.$serviceLabel.']', true];
             }
             $push($segments);
 
@@ -177,6 +193,11 @@ class PrintFormatter
         $width = $this->width();
         $address = $this->clean(Setting::get('outlet_address', ''));
         $payments = is_array($payments) ? $payments : iterator_to_array($payments);
+        $items = is_array($items) ? $items : iterator_to_array($items);
+        $mixedService = collect($items)
+            ->map(fn ($item) => $item->service_type ?: $order->type)
+            ->unique()
+            ->count() > 1;
 
         $bytes = "\x1B\x40"; // ESC @ init
 
@@ -222,7 +243,8 @@ class PrintFormatter
         $lines[] = ['Customer    : '.($order->customer_name ? $this->clean($order->customer_name) : '-'), false];
         if ($order->table_label) {
             $lines[] = ['Meja        : '.$this->clean($order->table_label), false];
-        } elseif ($order->queue_no) {
+        }
+        if ($order->queue_no && ($mixedService || ! $order->table_label || $order->type === 'takeaway')) {
             $lines[] = ['Antrian     : '.$this->clean($order->queue_no), false];
         }
         $lines[] = [str_repeat('-', $width), false];
@@ -232,6 +254,10 @@ class PrintFormatter
         foreach ($items as $item) {
             $qtyTotal += (int) $item->qty;
             $name = $this->clean($item->name_snapshot);
+            if ($mixedService) {
+                $serviceLabel = ($item->service_type ?: $order->type) === 'takeaway' ? 'TAKE AWAY' : 'DINE IN';
+                $name .= ' ['.$serviceLabel.']';
+            }
             $price = number_format($item->lineTotal(), 0, ',', '.');
             foreach ($this->itemLines($item->qty.' x '.$name, $price) as $itemLine) {
                 $lines[] = [$itemLine, false];
@@ -255,6 +281,14 @@ class PrintFormatter
         $lines[] = [str_repeat('-', $width), false];
         $lines[] = [$this->twoCol('Total Qty', (string) $qtyTotal), false];
         $lines[] = [$this->twoCol('Sub Total', number_format($order->subtotal, 0, ',', '.')), false];
+        if ((int) $order->discount_amount > 0) {
+            $lines[] = [$this->twoCol('Diskon', '-'.number_format((int) $order->discount_amount, 0, ',', '.')), false];
+            if (filled($order->discount_reason)) {
+                foreach ($this->wrap('  '.$this->clean($order->discount_reason), $width) as $reasonLine) {
+                    $lines[] = [$reasonLine, false];
+                }
+            }
+        }
         $lines[] = [$this->twoCol('TOTAL', number_format($order->total, 0, ',', '.')), false, true];
 
         $methodKey = $payments ? (string) ($payments[0]->method ?? 'cash') : 'cash';
@@ -262,6 +296,7 @@ class PrintFormatter
             'cash' => 'Tunai',
             'qris' => 'QRIS',
             'card' => 'Kartu',
+            'debit' => 'Debit',
             'transfer' => 'Transfer',
             default => strtoupper($methodKey),
         };

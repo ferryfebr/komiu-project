@@ -23,7 +23,7 @@
                         <p class="text-sm font-semibold text-espresso">Edit pesanan <span id="active-order-no"></span></p>
                         <p class="mt-0.5 text-[13px] text-ink-soft">
                             <span id="active-order-meta"></span>
-                            <span class="mx-1">·</span>
+                            <span class="mx-1">-</span>
                             Total saat ini <span id="active-order-total" class="tnum font-semibold text-espresso"></span>
                         </p>
                     </div>
@@ -41,7 +41,7 @@
             <div class="mt-4 flex flex-wrap gap-2" id="category-chips">
                 <button type="button" data-cat="all" class="h-9 rounded-full border border-walnut bg-walnut px-4 text-[13px] font-medium text-white">Semua</button>
                 @foreach ($categories as $category)
-                    <button type="button" data-cat="{{ $category->id }}" class="h-9 rounded-full border border-caramel bg-white px-4 text-[13px] font-medium text-espresso">{{ $category->name }}</button>
+                    <button type="button" data-cat="{{ $category->id }}" class="h-9 rounded-full border border-caramel bg-paper px-4 text-[13px] font-medium text-espresso">{{ $category->name }}</button>
                 @endforeach
             </div>
 
@@ -75,16 +75,16 @@
                 </div>
 
                 <div class="mt-3 grid grid-cols-2 gap-2">
-                    <div>
+                    <div id="order-type-group" class="col-span-2">
                         <label class="label" for="order-type">Jenis</label>
                         <select id="order-type" class="input input-sm">
                             <option value="dine-in">Dine-in</option>
                             <option value="takeaway">Takeaway</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="label" for="order-label" id="order-label-text">Nomor meja</label>
-                        <input id="order-label" type="text" class="input input-sm tnum" placeholder="Contoh: 12">
+                    <div id="order-label-group" class="hidden">
+                        <label class="label" for="order-label" id="order-label-text">Nomor antrian</label>
+                        <input id="order-label" type="text" class="input input-sm tnum" placeholder="Contoh: 7">
                     </div>
                 </div>
 
@@ -117,13 +117,12 @@
                         <x-icon name="wallet" :size="18" /> Bayar
                     </button>
                     <button id="save-btn" type="button" class="btn btn-secondary w-full" disabled>Open Bill</button>
-                    <button id="repeat-btn" type="button" class="btn btn-ghost w-full" disabled>Ulangi item terakhir</button>
                 </div>
             </div>
         </aside>
     </div>
 
-    <div id="variant-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-espresso/40 px-4">
+    <div id="variant-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-night/70 px-4">
         <div class="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl bg-paper p-5 shadow-xl">
             <div class="flex shrink-0 items-start justify-between">
                 <div>
@@ -136,7 +135,7 @@
         </div>
     </div>
 
-    <div id="pay-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-espresso/40 px-4">
+    <div id="pay-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-night/70 px-4">
         <div class="w-full max-w-md rounded-xl bg-paper p-5 shadow-xl">
             <div class="flex items-start justify-between">
                 <div>
@@ -148,9 +147,9 @@
 
             <div class="mt-4 grid grid-cols-4 gap-2">
                 <button type="button" data-method="cash" class="rounded-lg border border-walnut bg-sand px-2 py-2 text-[13px] font-medium text-espresso">Tunai</button>
-                <button type="button" data-method="qris" class="rounded-lg border border-line bg-white px-2 py-2 text-[13px] font-medium text-espresso">QRIS</button>
-                <button type="button" data-method="card" class="rounded-lg border border-line bg-white px-2 py-2 text-[13px] font-medium text-espresso">Kartu</button>
-                <button type="button" data-method="transfer" class="rounded-lg border border-line bg-white px-2 py-2 text-[13px] font-medium text-espresso">Transfer</button>
+                <button type="button" data-method="qris" class="rounded-lg border border-line bg-paper px-2 py-2 text-[13px] font-medium text-espresso">QRIS</button>
+                <button type="button" data-method="debit" class="rounded-lg border border-line bg-paper px-2 py-2 text-[13px] font-medium text-espresso">Debit</button>
+                <button type="button" data-method="transfer" class="rounded-lg border border-line bg-paper px-2 py-2 text-[13px] font-medium text-espresso">Transfer</button>
             </div>
 
             <div id="cash-section" class="mt-4">
@@ -170,7 +169,7 @@
 
             <div id="qris-section" class="mt-4" hidden>
                 @if ($qrisImage)
-                    <div class="rounded-lg border border-line bg-white p-3 text-center">
+                    <div class="rounded-lg border border-line bg-paper p-3 text-center">
                         <img src="{{ $qrisImage }}" alt="Gambar QRIS" class="mx-auto max-h-64 w-auto object-contain">
                         <p class="mt-2 text-[12px] text-ink-soft">Pindai gambar QRIS untuk membayar.</p>
                     </div>
@@ -186,7 +185,7 @@
         </div>
     </div>
 
-    <div id="receipt-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-espresso/40 px-4">
+    <div id="receipt-modal" data-modal class="fixed inset-0 z-40 hidden items-center justify-center bg-night/70 px-4">
         <div class="w-full max-w-sm rounded-xl bg-paper p-5 shadow-xl">
             <div class="flex items-start justify-between">
                 <div>
@@ -198,17 +197,17 @@
 
             <div class="mt-3 grid grid-cols-2 gap-1.5">
                 <button type="button" data-preview-tab="receipt" class="h-9 rounded-lg border border-walnut bg-walnut text-[13px] font-medium text-white">Struk Kasir</button>
-                <button type="button" data-preview-tab="kitchen" class="h-9 rounded-lg border border-line bg-white text-[13px] font-medium text-espresso">Tiket Dapur</button>
+                <button type="button" data-preview-tab="kitchen" class="h-9 rounded-lg border border-line bg-paper text-[13px] font-medium text-espresso">Tiket Dapur</button>
             </div>
 
-            <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-dashed border-line bg-white px-3 py-4">
+            <div class="mt-3 max-h-[60vh] overflow-y-auto rounded-lg border border-[#d1d5db] bg-white px-3 py-4 text-[#111827]">
                 <div class="mx-auto w-full max-w-[320px]">
                     <img id="receipt-logo" src="{{ asset('komiu-logo-print.png') }}?v={{ filemtime(public_path('komiu-logo-print.png')) }}" alt="Logo" style="max-height: 5.4912rem" class="mx-auto mb-2 hidden w-auto object-contain" />
-                    <pre id="receipt-preview" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-espresso"></pre>
-                    <div id="receipt-cut" class="mt-2 flex items-center gap-2 text-[10px] text-ink-soft/70">
-                        <span class="h-px flex-1 border-t border-dashed border-line"></span>
+                    <pre id="receipt-preview" class="mx-auto w-max max-w-full whitespace-pre font-mono text-[11px] leading-[1.35] text-[#111827]"></pre>
+                    <div id="receipt-cut" class="mt-2 flex items-center gap-2 text-[10px] text-gray-500">
+                        <span class="h-px flex-1 border-t border-dashed border-gray-300"></span>
                         potong di sini
-                        <span class="h-px flex-1 border-t border-dashed border-line"></span>
+                        <span class="h-px flex-1 border-t border-dashed border-gray-300"></span>
                     </div>
                 </div>
             </div>

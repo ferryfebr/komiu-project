@@ -22,6 +22,8 @@ const searchInput = document.getElementById('menu-search');
 const typeSelect = document.getElementById('order-type');
 const labelInput = document.getElementById('order-label');
 const labelText = document.getElementById('order-label-text');
+const orderLabelGroup = document.getElementById('order-label-group');
+const orderTypeGroup = document.getElementById('order-type-group');
 const customerInput = document.getElementById('customer-name');
 const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
 const outletData = document.getElementById('pos-outlet-data');
@@ -31,6 +33,13 @@ const activeOrderBanner = document.getElementById('active-order-banner');
 const activeOrderNoEl = document.getElementById('active-order-no');
 const activeOrderMetaEl = document.getElementById('active-order-meta');
 const activeOrderTotalEl = document.getElementById('active-order-total');
+const discountPanel = document.getElementById('discount-panel');
+const discountType = document.getElementById('discount-type');
+const discountValue = document.getElementById('discount-value');
+const discountReason = document.getElementById('discount-reason');
+const cartDiscountRow = document.getElementById('cart-discount-row');
+const cartDiscountEl = document.getElementById('cart-discount');
+const cartDiscountLabel = document.getElementById('cart-discount-label');
 
 cartToggle?.addEventListener('click', () => {
     const open = cartPanel?.classList.toggle('is-open') ?? false;
@@ -57,7 +66,8 @@ function hydrateCartFromOrder() {
 
     activeOrder.lines.forEach((line) => {
         const optionIds = (line.option_ids || []).map(Number).sort((a, b) => a - b);
-        const key = lineKey(line.menu_item_id, line.variant_id, optionIds, line.note || '');
+        const serviceType = line.service_type || activeOrder.type || 'dine-in';
+        const key = lineKey(line.menu_item_id, line.variant_id, optionIds, line.note || '', serviceType);
         const existing = cart.get(key);
 
         if (existing) {
@@ -72,6 +82,8 @@ function hydrateCartFromOrder() {
             option_ids: optionIds,
             name: line.name,
             qty: Number(line.qty || 1),
+            service_type: serviceType,
+            type_custom: serviceType !== (activeOrder.type || 'dine-in'),
             note: line.note || '',
             existingId: line.id,
             price: Number(line.price || 0),
@@ -80,14 +92,50 @@ function hydrateCartFromOrder() {
     });
 }
 
+function hydrateDiscountFromOrder() {
+    if (!discountPanel) return;
+
+    const type = activeOrder?.discount_type || '';
+    const value = activeOrder?.discount_value ?? '';
+    discountType.value = type;
+    discountValue.value = type ? value : '';
+    discountReason.value = activeOrder?.discount_reason || '';
+    syncDiscountInputs();
+}
+
+function syncDiscountInputs() {
+    if (!discountPanel) return;
+
+    const type = discountType.value;
+    discountValue.disabled = !type;
+    discountReason.disabled = !type;
+    discountValue.max = type === 'percent' ? '100' : '';
+    discountValue.placeholder = type === 'percent' ? '0-100 (%)' : (type === 'nominal' ? 'Nominal Rp' : 'Nilai');
+
+    if (!type) {
+        discountValue.value = '';
+        discountReason.value = '';
+    }
+}
+
+function resetDiscountUi() {
+    if (!discountPanel) return;
+    discountType.value = '';
+    discountValue.value = '';
+    discountReason.value = '';
+    syncDiscountInputs();
+}
+
 hydrateCartFromOrder();
+hydrateDiscountFromOrder();
 
 function requireOrderLabel() {
     if (activeOrder) return true;
 
-    if ((labelInput?.value ?? '').trim() === '') {
-        const isTakeaway = typeSelect?.value === 'takeaway';
-        toast((isTakeaway ? 'Nomor antrian' : 'Nomor meja') + ' wajib diisi.', 'danger');
+    const isTakeaway = typeSelect?.value === 'takeaway';
+
+    if (isTakeaway && (labelInput?.value ?? '').trim() === '') {
+        toast('Nomor antrian wajib diisi.', 'danger');
         labelInput?.focus();
         return false;
     }
@@ -101,10 +149,54 @@ function requireOrderLabel() {
     return true;
 }
 
+function syncTypeUi() {
+    const takeaway = typeSelect?.value === 'takeaway';
+    if (labelText) labelText.textContent = 'Nomor antrian';
+    if (labelInput) labelInput.placeholder = 'Contoh: 7';
+    if (orderLabelGroup) {
+        orderLabelGroup.classList.toggle('hidden', !takeaway);
+    }
+    if (orderTypeGroup) {
+        orderTypeGroup.classList.toggle('col-span-2', !takeaway);
+    }
+}
+
 const rupiah = (value) => 'Rp' + Number(value || 0).toLocaleString('id-ID');
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const cartTotal = () => [...cart.values()].reduce((sum, line) => sum + lineTotal(line), 0);
-const combinedTotal = () => (isEditing ? 0 : (activeOrder ? Number(activeOrder.total || 0) : 0)) + cartTotal();
+
+function discountState() {
+    if (!discountPanel) {
+        if (activeOrder?.discount_type) {
+            return {
+                type: activeOrder.discount_type,
+                value: Number(activeOrder.discount_value || 0),
+                reason: activeOrder.discount_reason || null,
+            };
+        }
+
+        return { type: null, value: 0, reason: null };
+    }
+    const type = discountType.value || null;
+    const value = Math.max(0, Math.floor(Number(discountValue.value || 0)));
+    const reason = (discountReason.value || '').trim();
+
+    return { type, value: type ? value : 0, reason };
+}
+
+function discountAmountFor(subtotal) {
+    const { type, value } = discountState();
+    if (!type || value <= 0) return 0;
+    if (type === 'percent') return Math.min(subtotal, Math.round(subtotal * Math.min(100, value) / 100));
+
+    return Math.min(subtotal, value);
+}
+
+function combinedTotal() {
+    const subtotal = cartTotal();
+
+    return Math.max(0, subtotal - discountAmountFor(subtotal));
+}
 
 document.querySelectorAll('[data-cat]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -115,7 +207,7 @@ document.querySelectorAll('[data-cat]').forEach((button) => {
             other.classList.toggle('text-white', active);
             other.classList.toggle('border-walnut', active);
             other.classList.toggle('border-caramel', !active);
-            other.classList.toggle('bg-white', !active);
+            other.classList.toggle('bg-paper', !active);
             other.classList.toggle('text-espresso', !active);
         });
         renderGrid();
@@ -128,10 +220,39 @@ searchInput?.addEventListener('input', () => {
 });
 
 typeSelect?.addEventListener('change', () => {
-    const takeaway = typeSelect.value === 'takeaway';
-    labelText.textContent = takeaway ? 'Nomor antrian' : 'Nomor meja';
-    labelInput.placeholder = takeaway ? 'Contoh: 7' : 'Contoh: 12';
+    syncTypeUi();
+
+    cart.forEach((line) => {
+        if (!line.type_custom) {
+            line.service_type = typeSelect.value;
+        }
+    });
+    rekeyCart();
+    renderCart();
+    renderGrid();
 });
+
+function rekeyCart() {
+    const next = new Map();
+
+    cart.forEach((line) => {
+        const ids = (line.option_ids || []).map(Number).sort((a, b) => a - b);
+        line.option_ids = ids;
+        const key = lineKey(line.menu_item_id, line.variant_id, ids, line.note || '', line.service_type || typeSelect?.value || 'dine-in');
+        line.key = key;
+        const existing = next.get(key);
+
+        if (existing) {
+            existing.qty += line.qty;
+            if (line.existingId && !existing.existingId) existing.existingId = line.existingId;
+        } else {
+            next.set(key, line);
+        }
+    });
+
+    cart.clear();
+    next.forEach((line, key) => cart.set(key, line));
+}
 
 function renderGrid() {
     if (!grid) return;
@@ -153,7 +274,7 @@ function renderGrid() {
         section.appendChild(heading);
 
         const row = document.createElement('div');
-        row.className = 'flex flex-col gap-2';
+        row.className = 'grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4';
 
         items.forEach((item) => {
             shown++;
@@ -161,22 +282,35 @@ function renderGrid() {
             const button = document.createElement('button');
             button.type = 'button';
             button.dataset.itemId = item.id;
-            button.className = 'card group flex w-full items-center justify-between gap-3 border-caramel px-4 py-3 text-left transition hover:bg-sand/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel disabled:cursor-not-allowed disabled:opacity-50';
+            button.className = 'group relative min-h-[176px] overflow-hidden rounded-2xl border border-line bg-sand text-left shadow-[0_18px_40px_-28px_rgba(0,0,0,0.95)] transition active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel disabled:cursor-not-allowed disabled:opacity-60';
             button.disabled = !item.available;
 
-            const meta = !item.available
-                ? `<span class="badge badge-danger">${escapeHtml(item.sold_out_reason || 'Habis')}</span>`
-                : (item.variants.length ? '<span class="text-[11px] font-medium text-caramel">Pilih varian</span>' : '');
+            const hasDiscount = item.original_price && Number(item.original_price) > Number(item.price);
+            const backdrop = item.image_url
+                ? `<div class="absolute inset-0 bg-cover bg-center" style="background-image:url('${escapeHtml(item.image_url)}')"></div>`
+                : `<div class="absolute inset-0 bg-gradient-to-br from-walnut/40 via-sand to-night"><span class="flex h-full w-full items-center justify-center text-5xl font-black text-white/10">${escapeHtml((item.name || '?').slice(0, 1).toUpperCase())}</span></div>`;
 
             button.innerHTML = `
-                <div class="flex min-w-0 items-center gap-3">
-                    <span class="flex h-9 min-w-9 items-center justify-center rounded-full bg-sand text-sm font-semibold text-espresso">${inCart > 0 ? inCart : '+'}</span>
-                    <div class="min-w-0">
-                        <p class="truncate text-[15px] font-semibold leading-snug text-espresso">${escapeHtml(item.name)}</p>
-                        <p class="tnum text-sm text-ink-soft">${rupiah(item.price)}</p>
+                ${backdrop}
+                <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/10"></div>
+                <div class="relative flex h-full min-h-[176px] flex-col justify-between gap-3 p-3.5">
+                    <div class="flex items-start justify-between gap-1.5">
+                        <div class="flex flex-wrap gap-1">
+                            ${item.discount_label ? `<span class="badge bg-danger text-white">${escapeHtml(item.discount_label)}</span>` : ''}
+                            ${item.is_dummy ? '<span class="badge badge-warning">Dummy</span>' : ''}
+                            ${!item.available ? `<span class="badge badge-danger">${escapeHtml(item.sold_out_reason || 'Habis')}</span>` : ''}
+                        </div>
+                        ${inCart > 0 ? `<span class="badge bg-walnut text-white">${inCart}</span>` : ''}
+                    </div>
+                    <div>
+                        <p class="line-clamp-2 text-[18px] font-bold leading-tight text-white drop-shadow">${escapeHtml(item.name)}</p>
+                        <div class="mt-1.5 flex flex-wrap items-baseline gap-2">
+                            ${hasDiscount ? `<span class="tnum text-[13px] text-white/60 line-through">${rupiah(item.original_price)}</span>` : ''}
+                            <span class="tnum text-[18px] font-extrabold text-white">${rupiah(item.price)}</span>
+                        </div>
+                        ${item.variants.length ? '<span class="mt-1 inline-block text-[13px] font-semibold text-white/85">Pilih varian</span>' : ''}
                     </div>
                 </div>
-                <div class="flex shrink-0 items-center gap-2">${meta}</div>
             `;
 
             button.addEventListener('click', () => {
@@ -201,8 +335,8 @@ function renderGrid() {
     if (empty) empty.hidden = shown > 0;
 }
 
-function lineKey(menuItemId, variantId, optionIds, note) {
-    return [menuItemId, variantId || '', (optionIds || []).join(','), (note || '').trim()].join(':');
+function lineKey(menuItemId, variantId, optionIds, note, serviceType) {
+    return [menuItemId, variantId || '', (optionIds || []).join(','), (note || '').trim(), serviceType || ''].join(':');
 }
 
 function variantOf(line) {
@@ -278,6 +412,7 @@ function expandLine(line) {
         qty: Number(line.qty || 0),
         name: line.name,
         price: lineBasePrice(line),
+        service_type: line.service_type || typeSelect?.value || 'dine-in',
         note: line.note,
         menu_item_id: line.menu_item_id,
         modifiers: optionsOfLine(line),
@@ -286,9 +421,10 @@ function expandLine(line) {
 
 let lastLineKey = null;
 
-function addToCart(item, variant, optionIds = [], qty = 1, note = '') {
+function addToCart(item, variant, optionIds = [], qty = 1, note = '', serviceType = null) {
     const ids = [...new Set((optionIds || []).map(Number))].sort((a, b) => a - b);
-    const key = lineKey(item.id, variant ? variant.id : null, ids, note);
+    const type = serviceType || typeSelect?.value || 'dine-in';
+    const key = lineKey(item.id, variant ? variant.id : null, ids, note, type);
     const existing = cart.get(key);
 
     if (existing) {
@@ -302,6 +438,8 @@ function addToCart(item, variant, optionIds = [], qty = 1, note = '') {
             option_ids: ids,
             name: item.name + (variant ? ' - ' + variant.name : ''),
             qty,
+            service_type: type,
+            type_custom: false,
             note,
             existingId: null,
             addedAt: Date.now(),
@@ -313,10 +451,11 @@ function addToCart(item, variant, optionIds = [], qty = 1, note = '') {
     renderGrid();
 }
 
-function savePanelLine(item, variant, optionIds, qty, note, editingKey) {
+function savePanelLine(item, variant, optionIds, qty, note, editingKey, serviceType = null) {
     const ids = [...new Set((optionIds || []).map(Number))].sort((a, b) => a - b);
     const oldLine = editingKey ? cart.get(editingKey) : null;
-    const key = lineKey(item.id, variant ? variant.id : null, ids, note);
+    const type = serviceType || oldLine?.service_type || typeSelect?.value || 'dine-in';
+    const key = lineKey(item.id, variant ? variant.id : null, ids, note, type);
 
     if (editingKey) {
         cart.delete(editingKey);
@@ -342,6 +481,8 @@ function savePanelLine(item, variant, optionIds, qty, note, editingKey) {
             option_ids: ids,
             name: item.name + (variant ? ' - ' + variant.name : ''),
             qty,
+            service_type: type,
+            type_custom: oldLine?.type_custom || false,
             note,
             existingId: oldLine?.existingId || null,
             addedAt: Date.now(),
@@ -376,9 +517,19 @@ function renderCart() {
     const qtyTotal = lines.reduce((sum, line) => sum + line.qty, 0);
     if (countEl) countEl.textContent = qtyTotal;
     if (countMobileEl) countMobileEl.textContent = qtyTotal + ' item';
+    const discountAmount = discountAmountFor(subtotal);
     if (totalMobileEl) totalMobileEl.textContent = rupiah(total);
     if (subtotalEl) subtotalEl.textContent = rupiah(subtotal);
     if (totalEl) totalEl.textContent = rupiah(total);
+    if (cartDiscountRow) {
+        cartDiscountRow.classList.toggle('hidden', discountAmount <= 0);
+        cartDiscountRow.classList.toggle('flex', discountAmount > 0);
+    }
+    if (cartDiscountEl) cartDiscountEl.textContent = '-' + rupiah(discountAmount);
+    if (cartDiscountLabel) {
+        const state = discountState();
+        cartDiscountLabel.textContent = state.type === 'percent' ? `Diskon (${state.value}%)` : 'Diskon';
+    }
     if (cartEmpty) cartEmpty.hidden = lines.length > 0;
     const cartLabel = isEditing ? 'Edit pesanan' : 'Pesanan baru';
     if (cartTitle) cartTitle.textContent = cartLabel;
@@ -396,13 +547,17 @@ function renderCart() {
         const nonDefault = optionsOfLine(line).filter((option) => !defaultIds.includes(Number(option.id)));
 
         const row = document.createElement('div');
-        row.className = 'rounded-xl border-2 border-caramel/40 bg-white p-3 shadow-sm';
+        row.className = 'rounded-xl border-2 border-caramel/40 bg-paper p-3 shadow-sm';
+        const serviceLabel = line.service_type === 'takeaway' ? 'Take Away' : 'Dine In';
         row.innerHTML = `
             <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 cursor-pointer" data-edit-line>
                     <p class="truncate text-sm font-semibold text-espresso">${escapeHtml(line.name)}</p>
                     <p class="tnum mt-0.5 text-[13px] text-ink-soft">${rupiah(lineBasePrice(line))}</p>
-                    ${nonDefault.length ? `<p class="mt-1 text-[12px] text-ink-soft">${nonDefault.map((option) => escapeHtml(option.short_label)).join(', ')}</p>` : ''}
+                    <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                        <button type="button" data-line-type class="badge ${line.service_type === 'takeaway' ? 'badge-warning' : 'badge-neutral'}" title="Ketuk untuk ubah Dine In / Take Away">${serviceLabel}</button>
+                        ${nonDefault.length ? `<span class="text-[12px] text-ink-soft">${nonDefault.map((option) => escapeHtml(option.short_label)).join(', ')}</span>` : ''}
+                    </div>
                 </div>
                 <button type="button" data-remove class="text-ink-soft active:text-danger" aria-label="Hapus item">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -434,6 +589,26 @@ function renderCart() {
             renderCart();
             renderGrid();
         });
+        row.querySelector('[data-line-type]')?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const oldKey = line.key;
+            cart.delete(oldKey);
+            line.service_type = line.service_type === 'takeaway' ? 'dine-in' : 'takeaway';
+            line.type_custom = true;
+            const ids = (line.option_ids || []).map(Number).sort((a, b) => a - b);
+            const key = lineKey(line.menu_item_id, line.variant_id, ids, line.note || '', line.service_type);
+            line.key = key;
+            const existing = cart.get(key);
+            if (existing) {
+                existing.qty += line.qty;
+                if (line.existingId && !existing.existingId) existing.existingId = line.existingId;
+                lastLineKey = key;
+            } else {
+                cart.set(key, line);
+                lastLineKey = key;
+            }
+            renderCart();
+        });
         const noteInput = row.querySelector('[data-note-input]');
         noteInput.addEventListener('input', () => {
             line.note = noteInput.value.slice(0, 120);
@@ -453,19 +628,20 @@ function syncActiveOrderUi() {
         [typeSelect, labelInput, customerInput].forEach((field) => {
             if (field) field.disabled = false;
         });
+        syncTypeUi();
         return;
     }
 
     activeOrderBanner?.classList.remove('hidden');
     if (activeOrderNoEl) {
-        activeOrderNoEl.textContent = (activeOrder.customer_name ? activeOrder.customer_name + ' · ' : '') + activeOrder.order_no;
+        activeOrderNoEl.textContent = (activeOrder.customer_name ? activeOrder.customer_name + ' - ' : '') + activeOrder.order_no;
     }
     if (activeOrderMetaEl) {
         const typeLabel = activeOrder.type === 'takeaway' ? 'Takeaway' : 'Dine-in';
         const label = activeOrder.label
             ? (activeOrder.type === 'takeaway' ? 'Antrian ' : 'Meja ') + activeOrder.label
             : '';
-        activeOrderMetaEl.textContent = [typeLabel, label].filter(Boolean).join(' · ');
+        activeOrderMetaEl.textContent = [typeLabel, label].filter(Boolean).join(' - ');
     }
     if (activeOrderTotalEl) activeOrderTotalEl.textContent = rupiah(activeOrder.total);
 
@@ -474,13 +650,11 @@ function syncActiveOrderUi() {
         typeSelect.disabled = true;
     }
     if (labelInput) {
-        labelInput.value = activeOrder.label || '';
+        labelInput.value = activeOrder.type === 'takeaway' ? (activeOrder.label || '') : '';
         labelInput.disabled = true;
-        labelInput.placeholder = activeOrder.type === 'takeaway' ? 'Contoh: 7' : 'Contoh: 12';
+        labelInput.placeholder = 'Contoh: 7';
     }
-    if (labelText) {
-        labelText.textContent = activeOrder.type === 'takeaway' ? 'Nomor antrian' : 'Nomor meja';
-    }
+    syncTypeUi();
     if (customerInput) {
         customerInput.value = activeOrder.customer_name || '';
         customerInput.disabled = true;
@@ -520,6 +694,7 @@ function openItemPanel(item, line = null) {
         optionIds,
         qty: line?.qty || 1,
         note: line?.note || '',
+        serviceType: line?.service_type || typeSelect?.value || 'dine-in',
     };
 
     renderItemPanel();
@@ -546,7 +721,7 @@ function renderItemPanel() {
             const button = document.createElement('button');
             button.type = 'button';
             button.disabled = !variant.available;
-            button.className = `flex min-h-[48px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left active:bg-sand disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-walnut bg-gold-soft' : 'border-line bg-white'}`;
+            button.className = `flex min-h-[48px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left active:bg-sand disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-walnut bg-gold-soft' : 'border-line bg-paper'}`;
             button.innerHTML = `<span class="text-sm font-medium text-espresso">${escapeHtml(variant.name)}</span><span class="tnum text-sm text-ink-soft">${rupiah(variant.price)}</span>`;
             button.addEventListener('click', () => {
                 panelState.variantId = Number(variant.id);
@@ -588,7 +763,7 @@ function renderItemPanel() {
             const selected = panelState.optionIds.has(Number(option.id));
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = `flex min-h-[48px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left active:bg-sand ${selected ? 'border-walnut bg-gold-soft' : 'border-line bg-white'}`;
+            button.className = `flex min-h-[48px] items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left active:bg-sand ${selected ? 'border-walnut bg-gold-soft' : 'border-line bg-paper'}`;
             button.innerHTML = `
                 <span class="flex min-w-0 items-center gap-2">
                     <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-walnut bg-walnut text-white' : 'border-line text-transparent'}">${optionCheckIcon()}</span>
@@ -684,7 +859,7 @@ function renderItemPanel() {
     addButton.addEventListener('click', () => {
         if (addButton.disabled) return;
 
-        savePanelLine(item, variant, [...panelState.optionIds], panelState.qty, panelState.note, panelState.editingKey);
+        savePanelLine(item, variant, [...panelState.optionIds], panelState.qty, panelState.note, panelState.editingKey, panelState.serviceType);
         closeModal(variantModal);
     });
 
@@ -712,6 +887,13 @@ const cashInput = document.getElementById('cash-input');
 const changeEl = document.getElementById('change-value');
 const payConfirm = document.getElementById('pay-confirm');
 const payPreview = document.getElementById('pay-preview');
+
+discountType?.addEventListener('change', () => {
+    syncDiscountInputs();
+    renderCart();
+});
+discountValue?.addEventListener('input', renderCart);
+discountReason?.addEventListener('input', renderCart);
 
 payBtn?.addEventListener('click', () => {
     if (!cart.size) return;
@@ -893,10 +1075,11 @@ function nowParts() {
 
 function buildReceiptRows(options, H) {
     const { sep, twoCol, center, wrap, money, itemLines } = H;
-    const { orderNo, method, paid, cash, customer, type, label, lines, total, qtyTotal } = options;
+    const { orderNo, method, paid, cash, customer, type, label, lines, total, qtyTotal, subtotal, discountAmount, discountReason } = options;
     const { dd, mm, yyyy, hh, mi } = nowParts();
-    const methodLabels = { cash: 'Tunai', qris: 'QRIS', card: 'Kartu', transfer: 'Transfer' };
+    const methodLabels = { cash: 'Tunai', qris: 'QRIS', debit: 'Debit', card: 'Kartu', transfer: 'Transfer' };
     const methodLabel = methodLabels[method] || String(method).toUpperCase();
+    const mixedService = new Set(lines.map((line) => line.service_type || type)).size > 1;
 
     const rows = [];
     if ((outlet.name || '').trim() !== '') rows.push(center(String(outlet.name).toUpperCase()));
@@ -904,7 +1087,7 @@ function buildReceiptRows(options, H) {
     rows.push(sep);
     rows.push('No. Pesanan : ' + orderNo);
     rows.push('Tanggal     : ' + dd + '/' + mm + '/' + yyyy + ' ' + hh + ':' + mi);
-rows.push('Customer    : ' + (customer || '-'));
+    rows.push('Customer    : ' + (customer || '-'));
     if (type === 'dine-in' && label) {
         rows.push('Meja        : ' + label);
     } else if (type === 'takeaway' && label) {
@@ -912,7 +1095,11 @@ rows.push('Customer    : ' + (customer || '-'));
     }
     rows.push(sep);
     lines.forEach((line) => {
-        itemLines(line.qty + ' x ' + line.name, money(line.price * line.qty)).forEach((row) => rows.push(row));
+        let name = line.name;
+        if (mixedService) {
+            name += ' [' + ((line.service_type || type) === 'takeaway' ? 'TAKE AWAY' : 'DINE IN') + ']';
+        }
+        itemLines(line.qty + ' x ' + name, money(line.price * line.qty)).forEach((row) => rows.push(row));
         if (line.note) rows.push('   * ' + line.note);
         (line.modifiers || []).forEach((modifier) => {
             const delta = Number(modifier.price_delta || 0);
@@ -922,9 +1109,14 @@ rows.push('Customer    : ' + (customer || '-'));
     });
     rows.push(sep);
     rows.push(twoCol('Total Qty', String(qtyTotal)));
-    rows.push(twoCol('Sub Total', money(total)));
+    const baseSubtotal = Number(subtotal ?? total + Number(discountAmount || 0));
+    rows.push(twoCol('Sub Total', money(baseSubtotal)));
+    if (Number(discountAmount || 0) > 0) {
+        rows.push(twoCol('Diskon', '-' + money(discountAmount)));
+        if (discountReason) wrap('  ' + discountReason).forEach((reasonLine) => rows.push(reasonLine));
+    }
     rows.push(twoCol('TOTAL', money(total)));
-rows.push(twoCol('Pembayaran', methodLabel));
+    rows.push(twoCol('Pembayaran', methodLabel));
     rows.push(twoCol('Bayar', money(paid && method === 'cash' && cash > 0 ? cash : total)));
     if (paid && method === 'cash' && cash > total) {
         rows.push(twoCol('Kembali', money(cash - total)));
@@ -943,15 +1135,19 @@ function buildKitchenRows(options, H) {
     const { orderNo, type, label, customer, lines, kitchenLines, kitchenAddition } = options;
     const { dd, mm, hh, mi } = nowParts();
     const items = Array.isArray(kitchenLines) ? kitchenLines : lines;
+    const mixedService = new Set(items.map((item) => item.service_type || type)).size > 1;
 
     const rows = [];
     rows.push(line);
     rows.push(twoCol(kitchenAddition ? '*** TAMBAHAN ***' : 'DAPUR', dd + '/' + mm + ' ' + hh + ':' + mi));
-    rows.push(twoCol('MEJA ' + (label || '-'), (type === 'dine-in' ? 'DINE-IN' : 'TAKEAWAY') + '   ' + orderNo));
+    const labelHeading = label ? ((type === 'takeaway' ? 'ANTRIAN ' : 'MEJA ') + label) : 'ORDER';
+    rows.push(twoCol(labelHeading, (mixedService ? 'CAMPURAN' : (type === 'dine-in' ? 'DINE-IN' : 'TAKEAWAY')) + '   ' + orderNo));
     if (customer) rows.push('PELANGGAN: ' + customer.toUpperCase());
     rows.push(line);
     items.forEach((lineItem) => {
-        wrap((lineItem.qty + '   ' + lineItem.name).toUpperCase()).forEach((row) => rows.push(row));
+        const serviceLabel = (lineItem.service_type || type) === 'takeaway' ? 'TAKE AWAY' : 'DINE IN';
+        const itemName = (lineItem.qty + '   ' + lineItem.name + (mixedService ? ' [' + serviceLabel + ']' : '')).toUpperCase();
+        wrap(itemName).forEach((row) => rows.push(row));
         if (lineItem.note) rows.push('      >> ' + lineItem.note.toUpperCase());
         (lineItem.modifiers || []).forEach((modifier) => {
             const option = lineItem.menu_item_id ? optionOf(itemsById.get(lineItem.menu_item_id), modifier.option_id) : null;
@@ -992,7 +1188,7 @@ function renderPreview() {
         button.classList.toggle('bg-walnut', active);
         button.classList.toggle('text-white', active);
         button.classList.toggle('border-walnut', active);
-        button.classList.toggle('bg-white', !active);
+        button.classList.toggle('bg-paper', !active);
         button.classList.toggle('text-espresso', !active);
         button.classList.toggle('border-line', !active);
     });
@@ -1018,13 +1214,17 @@ function openReceiptPreview(options = {}) {
             qty: Number(line.qty || 0),
             name: line.name,
             price: Number(line.price || 0),
+            service_type: line.service_type || activeOrder.type,
             note: line.note,
             menu_item_id: line.menu_item_id,
             modifiers: line.modifiers || [],
         })) : []);
     const lines = [...existingLines, ...newLines];
     const kitchenLines = newLines;
-    const total = combinedTotal();
+    const subtotal = lines.reduce((sum, line) => sum + Number(line.price || 0) * Number(line.qty || 0), 0);
+    const discountAmount = discountAmountFor(subtotal);
+    const discount = discountState();
+    const total = Math.max(0, subtotal - discountAmount);
 
     previewOptions = {
         orderNo: activeOrder ? activeOrder.order_no : (options.orderNo || '(draft)'),
@@ -1033,10 +1233,13 @@ function openReceiptPreview(options = {}) {
         cash: Number(options.cash || 0),
         customer: activeOrder?.customer_name || customerInput?.value?.trim() || '',
         type: activeOrder?.type || typeSelect.value,
-        label: activeOrder?.label || labelInput.value.trim(),
+        label: activeOrder?.label || (typeSelect?.value === 'takeaway' ? labelInput?.value?.trim() || '' : ''),
         lines,
         kitchenLines,
         kitchenAddition: !!activeOrder,
+        subtotal,
+        discountAmount,
+        discountReason: discount.type ? discount.reason : null,
         total,
         qtyTotal: lines.reduce((sum, line) => sum + line.qty, 0),
     };
@@ -1115,10 +1318,11 @@ async function sendPrintBridge(printbridge, onlyJobs = null) {
     const results = await Promise.allSettled(jobs.map(async (job) => {
         const params = new URLSearchParams();
 
+        if (job.printer) {
+            params.set('printer', String(job.printer));
+        }
         if (job.format) {
             params.set('format', String(job.format));
-        } else {
-            params.set('printer', job.printer);
         }
 
         const res = await fetch(`${base}/print?${params.toString()}`, {
@@ -1282,6 +1486,7 @@ const type = typeSelect.value;
         menu_item_id: line.menu_item_id,
         variant_id: line.variant_id,
         qty: line.qty,
+        service_type: line.service_type || type,
         note: line.note || null,
         option_ids: line.option_ids || [],
     }));
@@ -1294,12 +1499,21 @@ const type = typeSelect.value;
         cash_received: withPayment && payState.method === 'cash' ? readCash() : null,
     };
 
+    if (discountPanel) {
+        const discount = discountState();
+        payload.discount_type = discount.type;
+        payload.discount_value = discount.type ? discount.value : 0;
+        payload.discount_reason = discount.type ? discount.reason : null;
+    }
+
     if (activeOrder) {
         payload.order_id = activeOrder.id;
     } else {
+        const labelValue = labelInput?.value?.trim() || null;
+        const anyTakeaway = items.some((item) => item.service_type === 'takeaway');
         payload.type = type;
-        payload.table_label = type === 'dine-in' ? (labelInput.value || null) : null;
-        payload.queue_no = type === 'takeaway' ? (labelInput.value || null) : null;
+        payload.table_label = null;
+        payload.queue_no = type === 'takeaway' && anyTakeaway ? labelValue : null;
         payload.customer_name = customerInput?.value?.trim() || null;
     }
 
@@ -1360,13 +1574,13 @@ const type = typeSelect.value;
         }
 
         if (!activeOrder) {
-            if (wasActiveOrder) {
-                if (typeSelect) typeSelect.value = 'dine-in';
-                if (labelText) labelText.textContent = 'Nomor meja';
-                if (labelInput) labelInput.placeholder = 'Contoh: 12';
+            if (wasActiveOrder && typeSelect) {
+                typeSelect.value = 'dine-in';
             }
-            labelInput.value = '';
+            if (labelInput) labelInput.value = '';
             if (customerInput) customerInput.value = '';
+            syncTypeUi();
+            resetDiscountUi();
         }
 
         closeModal(payModal);

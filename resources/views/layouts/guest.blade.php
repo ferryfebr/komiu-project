@@ -8,7 +8,10 @@
     <title>@yield('title', 'Masuk - Komiu Project')</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="flex min-h-full items-center justify-center bg-ivory px-4 py-10">
-    @yield('content')
+<body class="flex min-h-full items-center justify-center bg-night px-4 py-10 text-espresso">
+    <main class="relative z-10 flex w-full justify-center">
+        @yield('content')
+    </main>
+    @stack('scripts')
 </body>
 </html>

@@ -2,16 +2,21 @@
 
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CashController;
 use App\Http\Controllers\CashierController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DiscountController;
 use App\Http\Controllers\HppController;
 use App\Http\Controllers\IngredientController;
+use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\MenuController;
 use App\Http\Controllers\ModifierController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\OwnerApprovalController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\PrintBridgeTestController;
 use App\Http\Controllers\PrinterController;
+use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\RawbtController;
 use App\Http\Controllers\RecipeController;
 use App\Http\Controllers\SettingsController;
@@ -22,7 +27,14 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::get('/login/profil/{user}', [AuthController::class, 'showPin'])->name('login.pin');
+    Route::post('/login/pin', [AuthController::class, 'loginWithPin'])->name('login.pin.submit');
+
+    Route::get('/owner/login', [AuthController::class, 'showOwnerLogin'])->name('login.owner');
+    Route::post('/owner/login', [AuthController::class, 'ownerLogin'])->name('login.owner.submit');
+
+    Route::get('/system/login', [AuthController::class, 'showSystemLogin'])->name('login.system');
+    Route::post('/system/login', [AuthController::class, 'systemLogin'])->name('login.system.submit');
 });
 
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
@@ -30,7 +42,30 @@ Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->n
 Route::middleware(['auth', 'role'])->group(function () {
     Route::get('/', [AuthController::class, 'home'])->name('home');
 
-    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard')->middleware('permission:reports.view');
+    Route::middleware('permission:inventory.use')->group(function () {
+        Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+        Route::post('/inventory/bahan', [InventoryController::class, 'storeIngredient'])->name('inventory.ingredients.store');
+        Route::put('/inventory/bahan/{ingredient}', [InventoryController::class, 'updateIngredient'])->name('inventory.ingredients.update');
+        Route::post('/inventory/pemakaian', [InventoryController::class, 'usage'])->name('inventory.usage.store');
+        Route::post('/inventory/pemakaian/{movement}/koreksi', [InventoryController::class, 'reverseUsage'])->name('inventory.usage.reverse');
+    });
+
+    Route::get('/diskon', [DiscountController::class, 'index'])->name('discount.index')->middleware('permission:discount.apply');
+    Route::put('/diskon/{item}', [DiscountController::class, 'update'])->name('discount.update')->middleware('permission:discount.apply');
+
+    Route::get('/pembelian', [PurchaseController::class, 'index'])->name('purchase.index')->middleware('permission:purchase.view');
+    Route::post('/pembelian', [PurchaseController::class, 'store'])->name('purchase.store')->middleware('permission:purchase.request');
+    Route::post('/pembelian/{purchaseRequest}/approve', [PurchaseController::class, 'approve'])->name('purchase.approve')->middleware('permission:purchase.approve');
+    Route::post('/pembelian/{purchaseRequest}/reject', [PurchaseController::class, 'reject'])->name('purchase.reject')->middleware('permission:purchase.approve');
+    Route::post('/pembelian/{purchaseRequest}/receive', [PurchaseController::class, 'receive'])->name('purchase.receive')->middleware('permission:purchase.receive');
+
+    Route::get('/kas', [CashController::class, 'index'])->name('cash.index')->middleware('permission:cash.view');
+    Route::post('/kas/ambil', [CashController::class, 'storeWithdrawal'])->name('cash.withdrawals.store')->middleware('permission:cash.withdraw.request');
+    Route::post('/kas/ambil/{withdrawal}/approve', [CashController::class, 'approve'])->name('cash.withdrawals.approve')->middleware('permission:cash.approve');
+    Route::post('/kas/ambil/{withdrawal}/reject', [CashController::class, 'reject'])->name('cash.withdrawals.reject')->middleware('permission:cash.approve');
+    Route::post('/kas/manual', [CashController::class, 'manual'])->name('cash.manual')->middleware('permission:cash.record');
+    Route::post('/owner-approval/verify', [OwnerApprovalController::class, 'verify'])->name('owner.approval.verify');
 
     Route::get('/pos', [PosController::class, 'index'])->name('pos.index')->middleware('permission:pos.use');
     Route::get('/pos/next-number', [PosController::class, 'nextNumber'])->name('pos.next-number')->middleware('permission:pos.use');
@@ -50,13 +85,15 @@ Route::middleware(['auth', 'role'])->group(function () {
     Route::get('/shift/export', [ShiftController::class, 'export'])->name('shift.export')->middleware('permission:shift.manage_own');
     Route::post('/shift/open', [ShiftController::class, 'open'])->name('shift.open')->middleware('permission:shift.manage_own');
     Route::post('/shift/close', [ShiftController::class, 'close'])->name('shift.close')->middleware('permission:shift.manage_own');
+    Route::post('/shift/{shift}/close', [ShiftController::class, 'closeOther'])->name('shift.close.other')->middleware('permission:shift.view_all');
 
     Route::post('/menu/{item}/toggle', [MenuController::class, 'toggle'])->name('menu.toggle')->middleware('permission:menu.toggle_available');
 
-    Route::get('/printbridge/test', [PrintBridgeTestController::class, 'show'])->name('printbridge.test');
-    Route::get('/print/rawbt/pull', [RawbtController::class, 'pull'])->name('print.rawbt.pull');
-    Route::post('/print/rawbt/{uuid}/ack', [RawbtController::class, 'ack'])->name('print.rawbt.ack');
-    Route::get('/media/qris', [StorageController::class, 'showQris'])->name('storage.qris.show');
+    Route::get('/printbridge/test', [PrintBridgeTestController::class, 'show'])->name('printbridge.test')->middleware('permission:printers.manage');
+    Route::get('/media/menu/{item}', [MenuController::class, 'image'])->name('menu.image')->middleware('permission:pos.use');
+    Route::get('/print/rawbt/pull', [RawbtController::class, 'pull'])->name('print.rawbt.pull')->middleware('permission:pos.use');
+    Route::post('/print/rawbt/{uuid}/ack', [RawbtController::class, 'ack'])->name('print.rawbt.ack')->middleware('permission:pos.use');
+    Route::get('/media/qris', [StorageController::class, 'showQris'])->name('storage.qris.show')->middleware('permission:pos.use');
 
     Route::middleware('permission:activity.view')->group(function () {
         Route::get('/log-aktivitas', [ActivityLogController::class, 'index'])->name('activity.index');
@@ -74,6 +111,10 @@ Route::middleware(['auth', 'role'])->group(function () {
     Route::put('/akun/password', [CashierController::class, 'updatePassword'])
         ->name('account.password')
         ->middleware('permission:account.change_own_password');
+
+    Route::put('/akun/pin', [CashierController::class, 'updatePin'])
+        ->name('account.pin')
+        ->middleware('permission:account.change_own_pin');
 
     Route::middleware('permission:settings.manage')->group(function () {
         Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');

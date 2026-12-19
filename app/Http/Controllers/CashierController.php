@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\Role;
 use App\Models\User;
+use App\Rules\SecurePin;
 use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,6 +40,7 @@ class CashierController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'username' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:users,username'],
             'password' => ['required', 'string', 'min:8', 'max:72'],
+            'pin' => ['required', 'digits:6', 'confirmed', new SecurePin],
             'role' => ['required', Rule::in(array_map(fn (Role $role) => $role->value, $roles))],
             'is_active' => ['sometimes', 'boolean'],
         ], $this->messages());
@@ -47,6 +49,7 @@ class CashierController extends Controller
             'name' => $data['name'],
             'username' => $data['username'],
             'password' => Hash::make($data['password']),
+            'pin_hash' => Hash::make($data['pin']),
             'role' => $data['role'],
             'is_active' => $request->boolean('is_active'),
         ]);
@@ -67,6 +70,8 @@ class CashierController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'username' => ['required', 'string', 'max:50', 'alpha_dash', Rule::unique('users', 'username')->ignore($account->id)],
             'password' => ['nullable', 'string', 'min:8', 'max:72'],
+            'pin' => ['nullable', 'digits:6', new SecurePin],
+            'pin_confirmation' => ['nullable', 'required_with:pin', 'same:pin'],
             'role' => ['required', Rule::in(array_map(fn (Role $role) => $role->value, $roles))],
             'is_active' => ['sometimes', 'boolean'],
         ], $this->messages());
@@ -78,6 +83,10 @@ class CashierController extends Controller
 
         if (filled($data['password'] ?? null)) {
             $account->password = Hash::make($data['password']);
+        }
+
+        if (filled($data['pin'] ?? null)) {
+            $account->setPin($data['pin']);
         }
 
         $account->save();
@@ -137,6 +146,27 @@ class CashierController extends Controller
         return back()->with('success', 'Password diperbarui.');
     }
 
+    public function updatePin(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'pin' => ['required', 'digits:6', 'confirmed', new SecurePin],
+        ], $this->messages());
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            return back()->withErrors(['current_password' => 'Password lama tidak cocok.']);
+        }
+
+        $user->setPin($data['pin']);
+        $user->save();
+
+        ActivityLogger::log('account_pin_updated', 'PIN akun sendiri diperbarui', $user);
+
+        return back()->with('success', 'PIN diperbarui.');
+    }
+
     /**
      * @return array<int, Role>
      */
@@ -144,7 +174,7 @@ class CashierController extends Controller
     {
         return $actor->hasPermission('users.manage_owner')
             ? [Role::Owner]
-            : [Role::Spv, Role::Kasir];
+            : [Role::Spv, Role::Kasir, Role::Kitchen, Role::Bar];
     }
 
     private function ensureManageable(User $actor, User $target): void
@@ -172,6 +202,11 @@ class CashierController extends Controller
             'password.min' => 'Password minimal 8 karakter.',
             'password.max' => 'Password maksimal 72 karakter.',
             'password.confirmed' => 'Konfirmasi password tidak cocok.',
+            'pin.required' => 'PIN 6 digit wajib diisi.',
+            'pin.digits' => 'PIN harus terdiri dari 6 digit angka.',
+            'pin.confirmed' => 'Konfirmasi PIN tidak cocok.',
+            'pin_confirmation.required_with' => 'Ulangi PIN baru.',
+            'pin_confirmation.same' => 'Konfirmasi PIN tidak cocok.',
             'current_password.required' => 'Password lama wajib diisi.',
             'role.required' => 'Peran wajib dipilih.',
             'role.in' => 'Peran tidak diizinkan.',

@@ -13,9 +13,9 @@
             <p><span class="text-ink-soft">URL:</span> <code>{{ $bridge['url'] }}</code></p>
             <p><span class="text-ink-soft">Route:</span> <code>{{ $bridge['route'] }}</code></p>
             <p><span class="text-ink-soft">Content-Type:</span> <code>{{ $bridge['raw_content_type'] }}</code></p>
-            <p><span class="text-ink-soft">Format kasir:</span> <code>{{ $bridge['cashier_format'] }}</code> · <span class="text-ink-soft">dapur:</span> <code>{{ $bridge['kitchen_format'] }}</code></p>
-            <p><span class="text-ink-soft">Kasir (RawBT):</span> <code>{{ $bridge['cashier_package'] }}</code> · printer <code>{{ $bridge['cashier_printer'] }}</code></p>
-            <p><span class="text-ink-soft">Dapur (PrintBridge):</span> <code>{{ $bridge['kitchen_package'] }}</code> · printer <code>{{ $bridge['kitchen_printer'] }}</code></p>
+            <p><span class="text-ink-soft">Format kasir:</span> <code>{{ $bridge['cashier_format'] }}</code> - <span class="text-ink-soft">dapur:</span> <code>{{ $bridge['kitchen_format'] }}</code></p>
+            <p><span class="text-ink-soft">Kasir (RawBT):</span> <code>{{ $bridge['cashier_package'] }}</code> - printer <code>{{ $bridge['cashier_printer'] }}</code></p>
+            <p><span class="text-ink-soft">Dapur (PrintBridge):</span> <code>{{ $bridge['kitchen_package'] }}</code> - printer <code>{{ $bridge['kitchen_printer'] }}</code></p>
             <p>
                 <span class="text-ink-soft">Origin halaman:</span>
                 <code id="origin"></code>
@@ -54,7 +54,7 @@
             </div>
         </div>
 
-        <pre id="test-result" class="min-h-24 overflow-x-auto rounded-lg border border-line bg-white p-4 text-[12px] whitespace-pre-wrap text-espresso">Belum ada tes.</pre>
+        <pre id="test-result" class="min-h-24 overflow-x-auto rounded-lg border border-line bg-paper p-4 text-[12px] whitespace-pre-wrap text-espresso">Belum ada tes.</pre>
     </div>
 @endsection
 

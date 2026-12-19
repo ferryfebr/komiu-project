@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\DailySummary;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\PrintJob;
 use App\Services\StorageGuard;
 use Carbon\Carbon;
@@ -325,6 +326,26 @@ class DashboardController extends Controller
             ->sortByDesc('total')
             ->values();
 
+        $methodTotals = array_fill_keys(Payment::METHODS, 0);
+        if (in_array($status, ['paid', 'all'], true)) {
+            $methodRows = Payment::query()
+                ->join('orders', 'orders.id', '=', 'payments.order_id')
+                ->where('orders.status', 'paid')
+                ->when($from, fn ($q) => $q->where('orders.paid_at', '>=', $from))
+                ->where('orders.paid_at', '<=', $to)
+                ->selectRaw('payments.method as method, SUM(payments.amount) as total')
+                ->groupBy('payments.method')
+                ->pluck('total', 'method');
+
+            foreach ($methodRows as $method => $total) {
+                if (array_key_exists((string) $method, $methodTotals)) {
+                    $methodTotals[(string) $method] = (int) $total;
+                }
+            }
+        }
+
+        $methodLabels = Payment::methodOptions();
+
         $recentOrders = Order::with('cashier')
             ->when(! $user->hasPermission('orders.view_all'), fn ($q) => $q->where('cashier_id', $user->id))
             ->latest('opened_at')
@@ -352,6 +373,7 @@ class DashboardController extends Controller
             'revenue', 'netRevenue', 'hppTotal', 'ordersCount', 'soldByCategory', 'categoryItems', 'categories',
             'series', 'byCategory', 'recentOrders', 'failedJobs', 'pendingJobs',
             'filters', 'rangeLabel', 'status', 'statusLabel',
+            'methodTotals', 'methodLabels',
             'canViewReports', 'canViewProfit', 'canManagePrinters', 'canViewHpp'
         ));
     }

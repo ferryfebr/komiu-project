@@ -11,6 +11,7 @@ class OrderRefund extends Model
         'order_id',
         'order_item_id',
         'amount',
+        'method',
         'hpp',
         'qty',
         'reason',

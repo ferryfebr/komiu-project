@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 
 class MenuItem extends Model
 {
@@ -15,6 +16,8 @@ class MenuItem extends Model
     protected $fillable = [
         'category_id',
         'name',
+        'image_path',
+        'is_dummy',
         'price',
         'hpp',
         'hpp_source',
@@ -32,6 +35,7 @@ class MenuItem extends Model
             'hpp' => 'integer',
             'hpp_source' => 'string',
             'is_available' => 'boolean',
+            'is_dummy' => 'boolean',
             'track_stock' => 'boolean',
             'stock_qty' => 'integer',
             'low_stock_threshold' => 'integer',
@@ -69,8 +73,31 @@ class MenuItem extends Model
         return $this->hasMany(MenuItemModifierGroup::class);
     }
 
+    public function discount(): HasOne
+    {
+        return $this->hasOne(MenuDiscount::class)->where('is_active', true);
+    }
+
+    public function priceAfterDiscount(int $basePrice, ?MenuDiscount $discount = null): int
+    {
+        $active = $discount ?? $this->discount;
+
+        return $active ? $active->applyTo($basePrice) : max(0, $basePrice);
+    }
+
     public function isSoldOut(): bool
     {
         return ! $this->is_available || ($this->track_stock && (int) $this->stock_qty <= 0);
+    }
+
+    public function imageUrl(): ?string
+    {
+        if (! $this->image_path || ! Storage::disk('public')->exists($this->image_path)) {
+            return null;
+        }
+
+        $version = $this->updated_at?->timestamp ?? 0;
+
+        return route('menu.image', $this).'?v='.$version;
     }
 }

@@ -72,17 +72,17 @@ class StockController extends Controller
             ->all();
 
         if ($counts === []) {
-            return back()->withErrors(['counts' => 'Isi minimal satu jumlah hitung fisik.']);
+            return back()->withErrors(['counts' => 'Isi minimal satu jumlah stok fisik.']);
         }
 
         DB::transaction(function () use ($request, $counts, $data) {
             $opname = $this->opnames->finalize($request->user(), $counts, $data['note'] ?? null);
 
-            ActivityLogger::log('stock_opname', 'Stok opname #'.$opname->id.' difinalkan', $opname, [
+            ActivityLogger::log('stock_opname', 'Hitung stok #'.$opname->id.' disimpan', $opname, [
                 'lines' => $opname->lines()->count(),
             ]);
         });
 
-        return back()->with('success', 'Stok opname disimpan.');
+        return back()->with('success', 'Hasil hitung stok disimpan.');
     }
 }
